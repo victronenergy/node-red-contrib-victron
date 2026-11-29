@@ -13,7 +13,7 @@ const { validateVirtualDevicePayload, validateLightControls, debounce, refuseRem
 const { handleSwitchOutputs } = require('../../services/virtual-switch')
 const { filterInactiveVirtualDevices, getDeployedDbusIds } = require('../../services/virtual-device-cleanup')
 const { makeSetPresence } = require('./helpers')
-const { sanitizeIdForDbus, registerInputHandler, flushPendingInputs, createDebouncedSetters, getPersistedChangedProps } = require('../victron-virtual-dbus-helpers')
+const { sanitizeIdForDbus, registerInputHandler, flushPendingInputs, createDebouncedSetters, getPersistedChangedProps, requestServiceName, WAITING_FOR_NAME_STATUS, waitingForNameWarning } = require('../victron-virtual-dbus-helpers')
 
 const acloadModule = require('./device-type/acload')
 const batteryModule = require('./device-type/battery')
@@ -693,47 +693,38 @@ module.exports = function (RED) {
         // Now we need to actually export our interface on our object
         usedBus.exportInterface(iface, objectPath, ifaceDesc)
 
-        usedBus.requestName(serviceName, 0x4, (err, retCode) => {
-          // If there was an error, warn user and fail
-          if (err) {
-            node.warn(
-              `Could not request service name ${serviceName}, the error was: ${err}.`
-            )
-            node.status({
-              color: 'red',
-              shape: 'dot',
-              text: `${err}`
-            })
-            return
-          }
-
-          // Return code 0x1 means we successfully had the name
-          // Return code 0x3 means it already exists (which should be fine)
-          if (retCode === 1 || retCode === 3) {
-            debug(`Successfully requested service name "${serviceName}" (${retCode})`)
-            // Store serviceName on node for cleanup during close
-            if (retCode === 3) {
-              console.warn(`Service name "${serviceName}" for ${config.device} already exists on the bus, this may result in undesired behavior.`)
-              node.warn(`Service name "${serviceName}" for ${config.device} already exists on the bus, this may result in undesired behavior.`)
-            }
-            node.serviceName = serviceName
+        // Set now so close releases the name, or leaves the queue for it
+        node.serviceName = serviceName
+        // setPresence also stops waiting for a queued name before it releases it
+        const goOfflineAtStart = () => {
+          node.setPresence(false, () => {
+            if (node.presenceConnected) node.warn(`${text} could not start disconnected, it stays online`)
+          })
+        }
+        node.cancelNameWait = requestServiceName(usedBus, serviceName, {
+          onAcquired: () => {
+            debug(`Acquired service name "${serviceName}"`)
             if (config.start_disconnected) {
-              node.setPresence(false, () => {
-                if (node.presenceConnected) node.warn(`${text} could not start disconnected, it stays online`)
-              })
+              goOfflineAtStart()
+              return
             }
-          } else {
-            /* Other return codes means various errors, check here
-            (https://dbus.freedesktop.org/doc/api/html/group__DBusShared.html#ga37a9bc7c6eb11d212bf8d5e5ff3b50f9) for more
-            information */
-            node.warn(
-              `Failed to request service name "${serviceName} for ${config.device}". Check what return code "${retCode}" means.`
-            )
-            node.status({
-              color: 'red',
-              shape: 'dot',
-              text: `Dbus errorcode ${retCode}`
-            })
+            if (node.waitingForName) {
+              node.waitingForName = false
+              node.status({ fill: 'green', shape: 'dot', text: `${text} (${iface.DeviceInstance})` })
+            }
+          },
+          onQueued: () => {
+            if (config.start_disconnected) {
+              goOfflineAtStart()
+              return
+            }
+            node.waitingForName = true
+            node.warn(waitingForNameWarning(serviceName))
+            node.status(WAITING_FOR_NAME_STATUS)
+          },
+          onError: (err) => {
+            node.warn(`Could not request service name "${serviceName}" for ${config.device}: ${err.message}`)
+            node.status({ fill: 'red', shape: 'dot', text: err.message })
           }
         })
 
@@ -883,6 +874,7 @@ module.exports = function (RED) {
     node.on('close', function (done) {
       nodeInstances.delete(node)
       node._closed = true
+      if (node.cancelNameWait) node.cancelNameWait()
       stopDeviceTimer()
 
       // Release the DBus service name before closing connection

@@ -1,3 +1,5 @@
+const { requestServiceName, WAITING_FOR_NAME_STATUS, waitingForNameWarning } = require('../victron-virtual-dbus-helpers')
+
 /**
  * Creates a setPresence function for a virtual device node.
  * @param {object} node - The Node-RED node (must have bus, serviceName, presenceConnected, status)
@@ -10,18 +12,39 @@ function makeSetPresence (node, text, iface, onPresenceChange) {
   return function setPresence (connected, onDone) {
     const statusText = `${text} (${iface.DeviceInstance})`
     if (connected && !node.presenceConnected) {
-      node.bus.requestName(node.serviceName, 0x4, (err, retCode) => {
-        if (!err && (retCode === 1 || retCode === 3)) {
-          node.presenceConnected = true
-          onPresenceChange?.(iface, true)
-          node.status({ fill: 'green', shape: 'dot', text: statusText })
+      let finished = false
+      const finish = () => {
+        if (!finished) {
+          finished = true
+          onDone()
         }
-        onDone()
+      }
+      node.cancelNameWait = requestServiceName(node.bus, node.serviceName, {
+        onAcquired: () => {
+          // Already connected when the name was queued for first
+          if (!node.presenceConnected) onPresenceChange?.(iface, true)
+          node.presenceConnected = true
+          node.waitingForName = false
+          node.status({ fill: 'green', shape: 'dot', text: statusText })
+          finish()
+        },
+        onQueued: () => {
+          // Counts as connected: the bus hands over the name once the current owner is gone
+          onPresenceChange?.(iface, true)
+          node.presenceConnected = true
+          node.waitingForName = true
+          if (node.warn) node.warn(waitingForNameWarning(node.serviceName))
+          node.status(WAITING_FOR_NAME_STATUS)
+          finish()
+        },
+        onError: finish
       })
     } else if (!connected && node.presenceConnected) {
+      if (node.cancelNameWait) node.cancelNameWait()
       node.bus.releaseName(node.serviceName, (err) => {
         if (!err) {
           node.presenceConnected = false
+          node.waitingForName = false
           onPresenceChange?.(iface, false)
           node.status({ fill: 'grey', shape: 'ring', text: `${statusText} - offline` })
         }
