@@ -369,7 +369,7 @@
         <div class="form-row input-acload victron-checkbox hidden-row">
             <input type="checkbox" id="node-input-acload_auto_energy">
             <label for="node-input-acload_auto_energy">Auto-calculate energy (Ac/Energy/Forward)
-                <i class="fa fa-info-circle tooltip-icon" data-tooltip="Integrates power over time to estimate energy. Precision improves with higher update frequency."></i>
+                <i class="fa fa-info-circle tooltip-icon" data-tooltip="Counts the energy in kWh from the power you send. Send the power regularly for an accurate total. If the meter has its own energy counter, you can send that instead and turn this off."></i>
             </label>
         </div>
         <div class="input-heatpump">
@@ -399,7 +399,7 @@
             <div class="form-row victron-checkbox hidden-row">
                 <input type="checkbox" id="node-input-heatpump_auto_energy">
                 <label for="node-input-heatpump_auto_energy">Auto-calculate energy (Ac/Energy/Forward)
-                    <i class="fa fa-info-circle tooltip-icon" data-tooltip="Integrates power over time to estimate energy. Precision improves with higher update frequency."></i>
+                    <i class="fa fa-info-circle tooltip-icon" data-tooltip="Counts the energy in kWh from the power you send. Send the power regularly for an accurate total. If the meter has its own energy counter, you can send that instead and turn this off."></i>
                 </label>
             </div>
         </div>
@@ -430,19 +430,19 @@
             <div class="form-row victron-checkbox">
                 <input type="checkbox" id="node-input-evcs_auto_energy">
                 <label for="node-input-evcs_auto_energy">Auto-calculate energy (Ac/Energy/Forward)
-                    <i class="fa fa-info-circle tooltip-icon" data-tooltip="Integrates power over time to estimate energy. Precision improves with higher update frequency."></i>
+                    <i class="fa fa-info-circle tooltip-icon" data-tooltip="Counts the energy in kWh from the power you send. Send the power regularly for an accurate total. If the meter has its own energy counter, you can send that instead and turn this off."></i>
                 </label>
             </div>
             <div class="form-row victron-checkbox">
                 <input type="checkbox" id="node-input-evcs_charging_control">
                 <label for="node-input-evcs_charging_control">Charging control
-                    <i class="fa fa-info-circle tooltip-icon" data-tooltip="Adds the EV charger control paths (mode, start/stop, current, status, session). Read them with an EV charger input node to act on changes made from the GX or VRM."></i>
+                    <i class="fa fa-info-circle tooltip-icon" data-tooltip="Shows the charger status and session on the GX and VRM, and lets you change the mode, start/stop and charge current there. Use an EV charger input node to act on those changes in your flow."></i>
                 </label>
             </div>
             <div class="form-row victron-checkbox" id="evcs-auto-session-row">
                 <input type="checkbox" id="node-input-evcs_auto_session">
                 <label for="node-input-evcs_auto_session">Auto-calculate session energy and time
-                    <i class="fa fa-info-circle tooltip-icon" data-tooltip="Session/Energy follows Ac/Energy/Forward from the moment a car is plugged in, Session/Time counts while Status is Charging. Both reset when a car is plugged in (Status leaves Disconnected)."></i>
+                    <i class="fa fa-info-circle tooltip-icon" data-tooltip="Counts the charging time and the energy charged since the car was plugged in. Send the status from your flow: the session starts at zero when it leaves Disconnected, and the time counts while it is Charging."></i>
                 </label>
             </div>
         </div>
@@ -682,7 +682,7 @@
             <div class="form-row victron-checkbox">
                 <input type="checkbox" id="node-input-pvinverter_auto_energy">
                 <label for="node-input-pvinverter_auto_energy">Auto-calculate energy (Ac/Energy/Forward)
-                    <i class="fa fa-info-circle tooltip-icon" data-tooltip="Integrates power over time to estimate energy. Precision improves with higher update frequency."></i>
+                    <i class="fa fa-info-circle tooltip-icon" data-tooltip="Counts the energy in kWh from the power you send. Send the power regularly for an accurate total. If the meter has its own energy counter, you can send that instead and turn this off."></i>
                 </label>
             </div>
         </div>
@@ -839,6 +839,18 @@ etc.) must be numbers. When there is no reading, leave the counter out of the
 message instead of sending `null`, or the calculated total and session energy
 go wrong.
 
+With "Auto-calculate energy" (AC load, heat pump, PV inverter and EV charger),
+`/Ac/Energy/Forward` is calculated from `/Ac/Power` or the phase powers
+(`/Ac/L1/Power` etc.), and the per phase energy from the phase powers. The
+energy grows every 10 seconds from the last power, also when the flow sends the
+power less often, so send 0 when the power stops. Send the phase powers,
+`/Ac/Power`, or both in the same message. To pass on the meter's own energy
+counters too, send them in every message with the power, and leave out the
+whole message when there is no reading; or turn "Auto-calculate energy" off. A
+counter the flow sends only changes when the flow sends it. Nothing is
+calculated from the power while the device is offline
+(`msg.connected = false`).
+
 ### Device presence
 
 When the real-world device goes offline, the virtual device keeps broadcasting its last known values. To make the rest of the system aware that the device is gone, you can explicitly disconnect it from the dbus by sending `msg.connected = false`. The device will disappear from VRM and the GX display until you reconnect it with `msg.connected = true`.
@@ -928,10 +940,6 @@ The EV charger device registers as com.victronenergy.evcharger on D-Bus. Set
 its position (AC output or AC input), the number of phases and, for a single
 phase charger, which phase it is wired to. The position can also be changed
 from the flow, e.g. `msg.payload = {"/Position": 1}`.
-
-With "Auto-calculate energy", `/Ac/Energy/Forward` and the per phase energy
-are calculated from the power the flow reports. Leave it off when the flow
-sends the charger's own energy counter.
 
 By default it only reports measurements (power, voltage, current, energy).
 Enable "Charging control" to also expose the charger paths from the Venus OS

@@ -72,7 +72,7 @@ describe('EV charger session timer lifecycle', () => {
     dbus.createClient.mockImplementation(() => mockBus())
     addVictronInterfaces.mockImplementation(() => ({ setValuesLocally: jest.fn(), emitS2Signal: jest.fn(), getValue: jest.fn(), removeSettings: jest.fn() }))
     stops = []
-    jest.spyOn(evcs, 'startSessionTimerIfAutoSession').mockImplementation(() => {
+    jest.spyOn(evcs, 'startTimer').mockImplementation(() => {
       const stop = jest.fn()
       stops.push(stop)
       return stop
@@ -91,7 +91,7 @@ describe('EV charger session timer lifecycle', () => {
     addSettings.mockResolvedValue(SETTINGS_RESULT)
     createNode(persistLocation)
     await flush()
-    expect(evcs.startSessionTimerIfAutoSession).toHaveBeenCalledTimes(1)
+    expect(evcs.startTimer).toHaveBeenCalledTimes(1)
   })
 
   test('does not start a timer when the node closed during setup', async () => {
@@ -104,7 +104,7 @@ describe('EV charger session timer lifecycle', () => {
     resolveSettings(SETTINGS_RESULT)
     await flush()
 
-    expect(evcs.startSessionTimerIfAutoSession).not.toHaveBeenCalled()
+    expect(evcs.startTimer).not.toHaveBeenCalled()
   })
 
   test('stops the old timer on a reconnect, also when the new setup fails', async () => {
@@ -119,6 +119,34 @@ describe('EV charger session timer lifecycle', () => {
 
     expect(dbus.createClient).toHaveBeenCalledTimes(2)
     expect(stops[0]).toHaveBeenCalled()
+  })
+
+  function createStartDisconnected (releaseName) {
+    addSettings.mockResolvedValue(SETTINGS_RESULT)
+    dbus.createClient.mockImplementation(() => {
+      const bus = mockBus()
+      bus.requestName.mockImplementation((name, flags, cb) => Promise.resolve().then(() => cb(null, 1)))
+      if (releaseName) bus.releaseName.mockImplementation(releaseName)
+      return bus
+    })
+    return createNode(persistLocation, { ...CONFIG, start_disconnected: true })
+  }
+
+  test('takes a start_disconnected charger offline through its presence hook', async () => {
+    const onPresenceChange = jest.spyOn(evcs, 'onPresenceChange')
+    const node = createStartDisconnected()
+    await flush()
+
+    expect(node.presenceConnected).toBe(false)
+    expect(onPresenceChange).toHaveBeenCalledWith(expect.anything(), false)
+  })
+
+  test('warns when a start_disconnected charger cannot go offline', async () => {
+    const node = createStartDisconnected((name, cb) => cb(new Error('bus error')))
+    await flush()
+
+    expect(node.presenceConnected).toBe(true)
+    expect(node.warn).toHaveBeenCalledWith(expect.stringMatching(/start disconnected/))
   })
 
   test('stops the timer as soon as the connection ends', async () => {

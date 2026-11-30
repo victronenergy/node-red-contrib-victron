@@ -1,6 +1,6 @@
 const { enableS2Support } = require('../s2-support')
 const { buildMinimalMeterProperties, initializeMinimalMeter } = require('./shared/minimal-meter')
-const { accumulateMeterEnergy } = require('./shared/meter-energy')
+const { accumulateMeterEnergy, meterEnergyTick, meterPhases, setMeterPresence, startMeterTimer } = require('./shared/meter-energy')
 
 const debug = require('debug')('victron-virtual:evcs')
 
@@ -75,8 +75,6 @@ const chargingControlDefaults = {
   'Session/Time': 0,
   'Session/Energy': 0
 }
-
-const SESSION_TICK_MS = 10 * 1000
 
 const STATUS_DISCONNECTED = 0
 const STATUS_CHARGING = 2
@@ -173,7 +171,7 @@ function accumulateSession (changes, instance, now) {
   }
 
   if ('Session/Time' in changes) {
-    // A value equal to our own rounded total is sessionTick's result coming back through
+    // A value equal to our own rounded total is tick's result coming back through
     // setValuesLocally; only a different value is a real override from the flow.
     const isOwnValue = changes['Session/Time'] === Math.floor(instance._sessionSeconds)
     if (!timeCalculated && !isOwnValue) instance._sessionSeconds = changes['Session/Time']
@@ -215,17 +213,10 @@ function followSessionEnergy (changes, instance, autoEnergy) {
   }
 }
 
-// A single-phase charger reports on the phase it's wired to, multi-phase ones on L1 upwards.
-function meterPhases (config) {
-  const nrOfPhases = Number(config.evcs_nrofphases ?? 1)
-  if (nrOfPhases === 1) return [Number(config.evcs_phasesetting ?? 1)]
-  return Array.from({ length: nrOfPhases }, (_, i) => i + 1)
-}
-
 function onPropertiesChanged ({ changes, instance, config }) {
   const now = Date.now()
   if (config.evcs_auto_energy) {
-    accumulateMeterEnergy({ changes, instance, phases: meterPhases(config), now })
+    accumulateMeterEnergy({ changes, instance, phases: meterPhases(config.evcs_nrofphases, config.evcs_phasesetting), now })
   }
   if (isAutoSession(config)) {
     accumulateSession(changes, instance, now)
@@ -234,28 +225,20 @@ function onPropertiesChanged ({ changes, instance, config }) {
   return changes
 }
 
-// Called periodically by the node so Session/Time keeps running between power updates.
-function sessionTick ({ instance, config }) {
-  if (!isAutoSession(config) || instance.Status !== STATUS_CHARGING) return null
-  const changes = {}
-  accumulateSession(changes, instance, Date.now())
+// Called every 10 s, so the energy and the session keep running between power updates. The node
+// applies the result through onPropertiesChanged, where Session/Energy follows the energy.
+function tick ({ instance, config }) {
+  const now = Date.now()
+  const changes = config.evcs_auto_energy
+    ? { ...meterEnergyTick(instance, meterPhases(config.evcs_nrofphases, config.evcs_phasesetting), now) }
+    : {}
+  if (isAutoSession(config) && instance.Status === STATUS_CHARGING) accumulateSession(changes, instance, now)
   return Object.keys(changes).length > 0 ? changes : null
 }
 
-// Returns a stop function, or null when auto session is off.
-function startSessionTimerIfAutoSession ({ node, instance, config }) {
-  if (!isAutoSession(config)) return null
-  const handle = setInterval(() => {
-    debug('sessionTick interval, calling sessionTick')
-    const changes = sessionTick({ instance, config })
-    if (!changes) return
-    try {
-      node.setValuesLocally(changes)
-    } catch (err) {
-      node.error(`Failed to update EV charger session: ${err.message}`)
-    }
-  }, SESSION_TICK_MS)
-  return () => clearInterval(handle)
+function startTimer ({ node, instance, config }) {
+  if (!config.evcs_auto_energy && !isAutoSession(config)) return null
+  return startMeterTimer(node, () => tick({ instance, config }))
 }
 
 // Registers as com.victronenergy.evcharger on D-Bus - see minimal-meter.js.
@@ -273,9 +256,10 @@ module.exports = {
   getServiceType,
   productType,
   onPropertiesChanged,
+  onPresenceChange: setMeterPresence,
   isAutoSession,
-  sessionTick,
-  startSessionTimerIfAutoSession,
+  tick,
+  startTimer,
   label: 'EV charger',
   supportsS2: true
 }
