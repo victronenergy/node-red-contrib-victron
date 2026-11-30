@@ -364,7 +364,7 @@
         <div class="form-row input-acload victron-checkbox hidden-row">
             <input type="checkbox" id="node-input-acload_auto_energy">
             <label for="node-input-acload_auto_energy">Auto-calculate energy (Ac/Energy/Forward)
-                <i class="fa fa-info-circle tooltip-icon" data-tooltip="Integrates power over time to estimate energy. Precision improves with higher update frequency."></i>
+                <i class="fa fa-info-circle tooltip-icon" data-tooltip="Counts the energy in kWh from the power you send. Send the power regularly for an accurate total. If the meter has its own energy counter, you can send that instead and turn this off."></i>
             </label>
         </div>
         <div class="input-heatpump">
@@ -394,7 +394,7 @@
             <div class="form-row victron-checkbox hidden-row">
                 <input type="checkbox" id="node-input-heatpump_auto_energy">
                 <label for="node-input-heatpump_auto_energy">Auto-calculate energy (Ac/Energy/Forward)
-                    <i class="fa fa-info-circle tooltip-icon" data-tooltip="Integrates power over time to estimate energy. Precision improves with higher update frequency."></i>
+                    <i class="fa fa-info-circle tooltip-icon" data-tooltip="Counts the energy in kWh from the power you send. Send the power regularly for an accurate total. If the meter has its own energy counter, you can send that instead and turn this off."></i>
                 </label>
             </div>
         </div>
@@ -425,19 +425,19 @@
             <div class="form-row victron-checkbox">
                 <input type="checkbox" id="node-input-evcs_auto_energy">
                 <label for="node-input-evcs_auto_energy">Auto-calculate energy (Ac/Energy/Forward)
-                    <i class="fa fa-info-circle tooltip-icon" data-tooltip="Integrates power over time to estimate energy. Precision improves with higher update frequency."></i>
+                    <i class="fa fa-info-circle tooltip-icon" data-tooltip="Counts the energy in kWh from the power you send. Send the power regularly for an accurate total. If the meter has its own energy counter, you can send that instead and turn this off."></i>
                 </label>
             </div>
             <div class="form-row victron-checkbox">
                 <input type="checkbox" id="node-input-evcs_charging_control">
                 <label for="node-input-evcs_charging_control">Charging control
-                    <i class="fa fa-info-circle tooltip-icon" data-tooltip="Adds the EV charger control paths (mode, start/stop, current, status, session). Read them with an EV charger input node to act on changes made from the GX or VRM."></i>
+                    <i class="fa fa-info-circle tooltip-icon" data-tooltip="Shows the charger status and session on the GX and VRM, and lets you change the mode, start/stop and charge current there. Use an EV charger input node to act on those changes in your flow."></i>
                 </label>
             </div>
             <div class="form-row victron-checkbox" id="evcs-auto-session-row">
                 <input type="checkbox" id="node-input-evcs_auto_session">
                 <label for="node-input-evcs_auto_session">Auto-calculate session energy and time
-                    <i class="fa fa-info-circle tooltip-icon" data-tooltip="Session/Energy follows Ac/Energy/Forward from the moment a car is plugged in, Session/Time counts while Status is Charging. Both reset when a car is plugged in (Status leaves Disconnected)."></i>
+                    <i class="fa fa-info-circle tooltip-icon" data-tooltip="Counts the charging time and the energy charged since the car was plugged in. Send the status from your flow: the session starts at zero when it leaves Disconnected, and the time counts while it is Charging."></i>
                 </label>
             </div>
         </div>
@@ -677,7 +677,7 @@
             <div class="form-row victron-checkbox">
                 <input type="checkbox" id="node-input-pvinverter_auto_energy">
                 <label for="node-input-pvinverter_auto_energy">Auto-calculate energy (Ac/Energy/Forward)
-                    <i class="fa fa-info-circle tooltip-icon" data-tooltip="Integrates power over time to estimate energy. Precision improves with higher update frequency."></i>
+                    <i class="fa fa-info-circle tooltip-icon" data-tooltip="Counts the energy in kWh from the power you send. Send the power regularly for an accurate total. If the meter has its own energy counter, you can send that instead and turn this off."></i>
                 </label>
             </div>
         </div>
