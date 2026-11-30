@@ -35,12 +35,13 @@ function groupMeterInputs (ifaceDesc) {
 function accumulateMeterEnergy ({ changes, instance, phases, now, tick = false }) {
   const phaseKeys = phases.map(phase => ({ power: `Ac/L${phase}/Power`, energy: `Ac/L${phase}/Energy/Forward` }))
   const phaseUpdate = phaseKeys.some(({ power }) => power in changes)
+  // A meter's own counter grows with the next power update, so a tick leaves it alone: an estimate
+  // now would be counted twice.
   if (tick) {
-    // A meter's own counters grow with the next power update; an estimate now would be counted twice.
-    if (instance._powerSource == null || instance._meterCounters) return
+    if (instance._powerSource == null || instance._meterCounters.includes('Ac/Energy/Forward')) return
   } else {
     if (!phaseUpdate && !('Ac/Power' in changes)) return
-    instance._meterCounters = 'Ac/Energy/Forward' in changes || phaseKeys.some(({ energy }) => energy in changes)
+    instance._meterCounters = ['Ac/Energy/Forward', ...phaseKeys.map(({ energy }) => energy)].filter(key => key in changes)
   }
 
   const end = instance._offlineSince ?? now
@@ -52,7 +53,7 @@ function accumulateMeterEnergy ({ changes, instance, phases, now, tick = false }
   for (const { power, energy } of phaseKeys) {
     if (energy in changes) {
       if (instance._powerSource !== 'total') added += Math.max(0, changes[energy] - (instance[energy] || 0))
-    } else if (instance._powerSource === 'phases') {
+    } else if (instance._powerSource === 'phases' && !(tick && instance._meterCounters.includes(energy))) {
       const delta = energySince(instance[power], lastTs, end)
       if (delta > 0) {
         changes[energy] = (instance[energy] || 0) + delta

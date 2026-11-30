@@ -219,6 +219,27 @@ describe('accumulateMeterEnergy on a tick', () => {
     expect(meter.tick(1)).toEqual({})
   })
 
+  // Review on #625: one phase counter stopped the 10 s growth of the whole meter
+  test('grows the phases without a counter of their own', () => {
+    const meter = createMeter([1, 2, 3])
+    const powers = { 'Ac/L1/Power': 1000, 'Ac/L2/Power': 1000, 'Ac/L3/Power': 1000 }
+    meter.update(0, { ...powers, 'Ac/L1/Energy/Forward': 10 })
+    const changes = meter.tick(1)
+    expect(changes['Ac/L1/Energy/Forward']).toBeUndefined()
+    expect(changes['Ac/L2/Energy/Forward']).toBeCloseTo(1, 5)
+    expect(changes['Ac/Energy/Forward']).toBeCloseTo(12, 5)
+    meter.update(2, { ...powers, 'Ac/L1/Energy/Forward': 12 })
+    expect(meter.instance['Ac/Energy/Forward']).toBeCloseTo(16, 5)
+  })
+
+  test('grows the total from Ac/Power when the flow sends a phase counter with it', () => {
+    const meter = createMeter([1])
+    meter.update(0, { 'Ac/Power': 1000, 'Ac/L1/Energy/Forward': 10 })
+    expect(meter.tick(1)['Ac/Energy/Forward']).toBeCloseTo(11, 5)
+    meter.update(2, { 'Ac/Power': 1000, 'Ac/L1/Energy/Forward': 12 })
+    expect(meter.instance['Ac/Energy/Forward']).toBeCloseTo(12, 5)
+  })
+
   test('counts again once updates come without counters', () => {
     const meter = createMeter([1])
     meter.update(0, { 'Ac/L1/Power': 1000, 'Ac/L1/Energy/Forward': 10 })

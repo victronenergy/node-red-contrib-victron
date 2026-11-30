@@ -841,8 +841,9 @@ energy grows every 10 seconds from the last power, also when the flow sends the
 power less often. Send the phase powers, `/Ac/Power`, or both in the same
 message. To pass on the meter's own energy counters too, send them in every
 message with the power, and leave out the whole message when there is no
-reading; or turn "Auto-calculate energy" off. Nothing is calculated from the
-power while the device is offline (`msg.connected = false`).
+reading; or turn "Auto-calculate energy" off. A counter the flow sends only
+changes when the flow sends it. Nothing is calculated from the power while the
+device is offline (`msg.connected = false`).
 
 ### Device presence
 
