@@ -1,5 +1,5 @@
 /* eslint-env jest */
-const { accumulateMeterEnergy, setMeterPresence } = require('../src/nodes/victron-virtual/device-type/shared/meter-energy')
+const { accumulateMeterEnergy, setMeterPresence, startMeterTimer } = require('../src/nodes/victron-virtual/device-type/shared/meter-energy')
 
 const HOUR = 3600 * 1000
 
@@ -235,5 +235,18 @@ describe('accumulateMeterEnergy on a tick', () => {
     setMeterPresence(meter.instance, true, 10 * HOUR)
     meter.tick(11)
     expect(meter.instance['Ac/Energy/Forward']).toBeCloseTo(2, 5)
+  })
+})
+
+describe('startMeterTimer', () => {
+  beforeEach(() => jest.useFakeTimers())
+  afterEach(() => jest.useRealTimers())
+
+  test('reports an error in the tick on the node instead of throwing it from the timer', () => {
+    const node = { error: jest.fn(), setValuesLocally: jest.fn() }
+    const stop = startMeterTimer(node, () => { throw new Error('broken') })
+    expect(() => jest.advanceTimersByTime(10_000)).not.toThrow()
+    expect(node.error).toHaveBeenCalledWith(expect.stringContaining('broken'))
+    stop()
   })
 })

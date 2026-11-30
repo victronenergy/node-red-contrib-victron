@@ -79,10 +79,9 @@ function meterEnergyTick (instance, phases, now = Date.now()) {
 // flow. Returns a stop function.
 function startMeterTimer (node, tick) {
   const handle = setInterval(() => {
-    const changes = tick()
-    if (!changes) return
     try {
-      node.setValuesLocally(changes)
+      const changes = tick()
+      if (changes) node.setValuesLocally(changes)
     } catch (err) {
       node.error(`Failed to update the calculated values: ${err.message}`)
     }
