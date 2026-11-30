@@ -91,6 +91,35 @@ describe.each(devices)('%s auto energy', (prefix, device) => {
   }
 })
 
+// Review on #625: the energy only grew when the flow sent the power
+describe.each(devices)('%s energy timer', (prefix, device) => {
+  beforeEach(() => jest.useFakeTimers({ now: 1_000_000 }))
+  afterEach(() => jest.useRealTimers())
+
+  test('grows the energy every 10 s between power updates', () => {
+    const config = { [`${prefix}_auto_energy`]: true }
+    const instance = { 'Ac/Energy/Forward': 10 }
+    const node = {
+      error: jest.fn(),
+      setValuesLocally: jest.fn(changes => Object.assign(instance, device.onPropertiesChanged({ changes: { ...changes }, instance, config })))
+    }
+    node.setValuesLocally({ 'Ac/Power': 3600 })
+    const stop = device.startTimer({ node, instance, config })
+
+    jest.advanceTimersByTime(10_000)
+    expect(instance['Ac/Energy/Forward']).toBeCloseTo(10.01, 5)
+    jest.advanceTimersByTime(10_000)
+    expect(instance['Ac/Energy/Forward']).toBeCloseTo(10.02, 5)
+    stop()
+    jest.advanceTimersByTime(10_000)
+    expect(instance['Ac/Energy/Forward']).toBeCloseTo(10.02, 5)
+  })
+
+  test('starts no timer without auto energy', () => {
+    expect(device.startTimer({ node: {}, instance: {}, config: {} })).toBeNull()
+  })
+})
+
 // The EV charger groups its keys itself, also without auto energy
 test.each(devices.filter(([prefix]) => prefix !== 'evcs'))('%s keeps its input keys apart without auto energy', (prefix, device) => {
   const ifaceDesc = ifaceDescFor(device, {})

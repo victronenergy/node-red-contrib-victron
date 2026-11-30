@@ -1,6 +1,6 @@
 const { enableS2Support } = require('../s2-support')
 const { buildMinimalMeterProperties, initializeMinimalMeter } = require('./shared/minimal-meter')
-const { accumulateMeterEnergy, groupMeterInputs, meterPhases, setMeterPresence } = require('./shared/meter-energy')
+const { accumulateMeterEnergy, groupMeterInputs, meterEnergyTick, meterPhases, setMeterPresence, startMeterTimer } = require('./shared/meter-energy')
 
 // Presents as a plain generic energy meter by default (see minimal-meter.js). Position/PhaseSetting
 // are configurable regardless of S2 support; enabling S2 support additionally adds the S2 paths
@@ -61,4 +61,10 @@ function onPropertiesChanged ({ changes, instance, config }) {
   return changes
 }
 
-module.exports = { properties, getServiceType, productType, initialize, onPropertiesChanged, onPresenceChange: setMeterPresence, label: 'Heat pump', supportsS2: true }
+function startTimer ({ node, instance, config }) {
+  if (!config.heatpump_auto_energy) return null
+  const phases = meterPhases(config.heatpump_nrofphases, config.heatpump_phasesetting)
+  return startMeterTimer(node, () => meterEnergyTick(instance, phases))
+}
+
+module.exports = { properties, getServiceType, productType, initialize, onPropertiesChanged, onPresenceChange: setMeterPresence, startTimer, label: 'Heat pump', supportsS2: true }

@@ -836,12 +836,13 @@ go wrong.
 
 With "Auto-calculate energy" (AC load, heat pump, PV inverter and EV charger),
 `/Ac/Energy/Forward` is calculated from `/Ac/Power` or the phase powers
-(`/Ac/L1/Power` etc.), and the per phase energy from the phase powers. Send the
-phase powers, `/Ac/Power`, or both in the same message. To pass on the meter's
-own energy counters too, send them in every message with the power, and leave
-out the whole message when there is no reading; or turn "Auto-calculate
-energy" off. Nothing is calculated from the power while the device is offline
-(`msg.connected = false`).
+(`/Ac/L1/Power` etc.), and the per phase energy from the phase powers. The
+energy grows every 10 seconds from the last power, also when the flow sends the
+power less often. Send the phase powers, `/Ac/Power`, or both in the same
+message. To pass on the meter's own energy counters too, send them in every
+message with the power, and leave out the whole message when there is no
+reading; or turn "Auto-calculate energy" off. Nothing is calculated from the
+power while the device is offline (`msg.connected = false`).
 
 ### Device presence
 

@@ -204,9 +204,9 @@ module.exports = function (RED) {
 
     node.lastSentValues = {}
 
-    function stopEvcsSessionTimer () {
-      node.stopEvcsSessionTimer?.()
-      node.stopEvcsSessionTimer = null
+    function stopDeviceTimer () {
+      node.stopDeviceTimer?.()
+      node.stopDeviceTimer = null
     }
 
     const address = process.env.NODE_RED_DBUS_ADDRESS
@@ -449,7 +449,7 @@ module.exports = function (RED) {
 
       self.bus.connection.on('end', () => {
         self.connected = false
-        stopEvcsSessionTimer()
+        stopDeviceTimer()
         node.status({
           color: 'red',
           shape: 'dot',
@@ -466,7 +466,7 @@ module.exports = function (RED) {
       self.bus.connection.on('error', (err) => {
         console.error(`DBus error: ${err}`)
         debugConnection('DBus connection error:', err)
-        stopEvcsSessionTimer()
+        stopDeviceTimer()
         node.status({
           color: 'red',
           shape: 'dot',
@@ -524,9 +524,9 @@ module.exports = function (RED) {
         const setupGeneration = node._setupGeneration = (node._setupGeneration || 0) + 1
         const isReplaced = () => node._closed || setupGeneration !== node._setupGeneration
 
-        // A reconnect replaces the interface, so stop the old session timer before the first
+        // A reconnect replaces the interface, so stop the old timer before the first
         // await: setup can fail or the node can close while it waits
-        stopEvcsSessionTimer()
+        stopDeviceTimer()
         // The new interface loads the persisted state: write the old one's throttled changes first
         if (node.iface && node.ifaceDesc) flushPersistedState(RED, node.id, node.iface, node.ifaceDesc)
 
@@ -805,9 +805,7 @@ module.exports = function (RED) {
         node.setValuesLocally = setValuesLocally
         node.emitS2Signal = emitS2Signal
 
-        if (config.device === 'evcs') {
-          node.stopEvcsSessionTimer = deviceModule.startSessionTimerIfAutoSession({ node, instance: iface, config })
-        }
+        node.stopDeviceTimer = deviceModule?.startTimer?.({ node, instance: iface, config }) ?? null
 
         node.setPresence = makeSetPresence(node, text, iface, deviceModule?.onPresenceChange)
 
@@ -885,7 +883,7 @@ module.exports = function (RED) {
     node.on('close', function (done) {
       nodeInstances.delete(node)
       node._closed = true
-      stopEvcsSessionTimer()
+      stopDeviceTimer()
 
       // Release the DBus service name before closing connection
       // This prevents the service from remaining registered after node deletion

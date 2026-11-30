@@ -1,4 +1,4 @@
-const { accumulateMeterEnergy, groupMeterInputs, meterPhases, setMeterPresence } = require('./shared/meter-energy')
+const { accumulateMeterEnergy, groupMeterInputs, meterEnergyTick, meterPhases, setMeterPresence, startMeterTimer } = require('./shared/meter-energy')
 const ENERGY_PERSIST_SECONDS = 60
 
 const properties = {
@@ -88,4 +88,10 @@ function onPropertiesChanged ({ changes, instance, config }) {
   return changes
 }
 
-module.exports = { properties, initialize, onPropertiesChanged, onPresenceChange: setMeterPresence, label: 'PV inverter' }
+function startTimer ({ node, instance, config }) {
+  if (!config.pvinverter_auto_energy) return null
+  const phases = meterPhases(config.pvinverter_nrofphases)
+  return startMeterTimer(node, () => meterEnergyTick(instance, phases))
+}
+
+module.exports = { properties, initialize, onPropertiesChanged, onPresenceChange: setMeterPresence, startTimer, label: 'PV inverter' }

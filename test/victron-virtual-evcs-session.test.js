@@ -238,7 +238,7 @@ describe('evcs session energy', () => {
   })
 })
 
-describe('evcs.sessionTick', () => {
+describe('evcs.tick', () => {
   let now
   beforeEach(() => {
     now = 1_000_000
@@ -250,7 +250,7 @@ describe('evcs.sessionTick', () => {
     const instance = { Status: 2, 'Ac/Power': 3600, 'Session/Energy': 0, 'Session/Time': 0, ChargingTime: 0 }
     evcs.onPropertiesChanged({ changes: { 'Ac/Power': 3600 }, instance, config: CONFIG })
     now += 10 * 1000
-    const changes = evcs.sessionTick({ instance, config: CONFIG })
+    const changes = evcs.tick({ instance, config: CONFIG })
     expect(changes['Session/Time']).toBe(10)
     expect(changes.ChargingTime).toBe(10)
     expect(changes['Session/Energy']).toBeUndefined()
@@ -262,20 +262,36 @@ describe('evcs.sessionTick', () => {
     const applyLocally = (changes) => Object.assign(instance, evcs.onPropertiesChanged({ changes: { ...changes }, instance, config: CONFIG }))
     applyLocally({ 'Ac/Power': 0 })
     now += 10_500
-    applyLocally(evcs.sessionTick({ instance, config: CONFIG }))
+    applyLocally(evcs.tick({ instance, config: CONFIG }))
     now += 10_500
-    applyLocally(evcs.sessionTick({ instance, config: CONFIG }))
+    applyLocally(evcs.tick({ instance, config: CONFIG }))
     expect(instance['Session/Time']).toBe(21)
+  })
+
+  // Review on #625: Session/Time ran on the tick, Session/Energy waited for the next power update
+  test('with auto energy, grows the energy and the session energy while charging', () => {
+    const config = { ...CONFIG, evcs_auto_energy: true }
+    const instance = { Status: 2, 'Ac/Power': 3600, 'Ac/Energy/Forward': 20, 'Session/Energy': 0, 'Session/Time': 0, ChargingTime: 0 }
+    const applyLocally = (changes) => Object.assign(instance, evcs.onPropertiesChanged({ changes: { ...changes }, instance, config }))
+    applyLocally({ 'Ac/Power': 3600 })
+    now += 10 * 1000
+    applyLocally(evcs.tick({ instance, config }))
+    expect(instance['Ac/Energy/Forward']).toBeCloseTo(20.01, 5)
+    expect(instance['Session/Energy']).toBeCloseTo(0.01, 5)
+    now += 10 * 1000
+    applyLocally({ 'Ac/Power': 3600 })
+    expect(instance['Ac/Energy/Forward']).toBeCloseTo(20.02, 5)
+    expect(instance['Session/Energy']).toBeCloseTo(0.02, 5)
   })
 
   test('returns null while not charging', () => {
     const instance = { Status: 1, 'Ac/Power': 0, 'Session/Time': 0 }
-    expect(evcs.sessionTick({ instance, config: CONFIG })).toBeNull()
+    expect(evcs.tick({ instance, config: CONFIG })).toBeNull()
   })
 
   test('returns null when auto session is off', () => {
     const instance = { Status: 2, 'Ac/Power': 3600, 'Session/Time': 0 }
-    expect(evcs.sessionTick({ instance, config: { evcs_charging_control: true } })).toBeNull()
+    expect(evcs.tick({ instance, config: { evcs_charging_control: true } })).toBeNull()
   })
 
   test('isAutoSession requires charging control', () => {
@@ -284,7 +300,7 @@ describe('evcs.sessionTick', () => {
   })
 })
 
-describe('evcs.startSessionTimerIfAutoSession', () => {
+describe('evcs.startTimer', () => {
   beforeEach(() => jest.useFakeTimers({ now: 1_000_000 }))
   afterEach(() => jest.useRealTimers())
 
@@ -299,7 +315,7 @@ describe('evcs.startSessionTimerIfAutoSession', () => {
     const instance = { Status: 2, 'Ac/Power': 0, 'Session/Energy': 0, 'Session/Time': 0, ChargingTime: 0 }
     const node = makeNode(instance)
     evcs.onPropertiesChanged({ changes: {}, instance, config: CONFIG })
-    const stop = evcs.startSessionTimerIfAutoSession({ node, instance, config: CONFIG })
+    const stop = evcs.startTimer({ node, instance, config: CONFIG })
 
     jest.advanceTimersByTime(10_000)
     expect(instance['Session/Time']).toBe(10)
@@ -311,7 +327,7 @@ describe('evcs.startSessionTimerIfAutoSession', () => {
   test('does not write while not charging', () => {
     const instance = { Status: 1, 'Session/Time': 0 }
     const node = makeNode(instance)
-    const stop = evcs.startSessionTimerIfAutoSession({ node, instance, config: CONFIG })
+    const stop = evcs.startTimer({ node, instance, config: CONFIG })
     jest.advanceTimersByTime(30_000)
     expect(node.setValuesLocally).not.toHaveBeenCalled()
     stop()
@@ -321,14 +337,14 @@ describe('evcs.startSessionTimerIfAutoSession', () => {
     const instance = { Status: 2, 'Ac/Power': 0, 'Session/Time': 0 }
     const node = makeNode(instance)
     evcs.onPropertiesChanged({ changes: {}, instance, config: CONFIG })
-    const stop = evcs.startSessionTimerIfAutoSession({ node, instance, config: CONFIG })
+    const stop = evcs.startTimer({ node, instance, config: CONFIG })
     stop()
     jest.advanceTimersByTime(30_000)
     expect(node.setValuesLocally).not.toHaveBeenCalled()
   })
 
   test('is not started without auto session', () => {
-    expect(evcs.startSessionTimerIfAutoSession({ node: makeNode({}), instance: {}, config: { evcs_charging_control: true } })).toBeNull()
+    expect(evcs.startTimer({ node: makeNode({}), instance: {}, config: { evcs_charging_control: true } })).toBeNull()
   })
 
   test('reports a failed write as a node error', () => {
@@ -336,7 +352,7 @@ describe('evcs.startSessionTimerIfAutoSession', () => {
     const node = makeNode(instance)
     node.setValuesLocally.mockImplementation(() => { throw new Error('boom') })
     evcs.onPropertiesChanged({ changes: {}, instance, config: CONFIG })
-    const stop = evcs.startSessionTimerIfAutoSession({ node, instance, config: CONFIG })
+    const stop = evcs.startTimer({ node, instance, config: CONFIG })
     jest.advanceTimersByTime(10_000)
     expect(node.error).toHaveBeenCalledWith(expect.stringContaining('boom'))
     stop()

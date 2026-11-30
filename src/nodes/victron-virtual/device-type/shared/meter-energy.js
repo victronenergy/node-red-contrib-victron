@@ -1,6 +1,7 @@
 const debug = require('debug')('victron-virtual:energy')
 
 const WATT_MILLISECONDS_PER_KWH = 3_600_000_000
+const TICK_MS = 10 * 1000
 
 // in kWh
 function energySince (power, lastTs, now) {
@@ -68,6 +69,27 @@ function accumulateMeterEnergy ({ changes, instance, phases, now, tick = false }
   if (!tick) instance._powerSource = phaseUpdate ? 'phases' : 'total'
 }
 
+function meterEnergyTick (instance, phases, now = Date.now()) {
+  const changes = {}
+  accumulateMeterEnergy({ changes, instance, phases, now, tick: true })
+  return Object.keys(changes).length > 0 ? changes : null
+}
+
+// Applies tick() every 10 s, so what the node calculates keeps running between updates from the
+// flow. Returns a stop function.
+function startMeterTimer (node, tick) {
+  const handle = setInterval(() => {
+    const changes = tick()
+    if (!changes) return
+    try {
+      node.setValuesLocally(changes)
+    } catch (err) {
+      node.error(`Failed to update the calculated values: ${err.message}`)
+    }
+  }, TICK_MS)
+  return () => clearInterval(handle)
+}
+
 // The presence hook of the meter devices: the time offline is cut out of the interval, so an
 // offline device counts no energy and the last power counts again from the moment it is back
 function setMeterPresence (instance, connected, now = Date.now()) {
@@ -79,4 +101,4 @@ function setMeterPresence (instance, connected, now = Date.now()) {
   }
 }
 
-module.exports = { accumulateMeterEnergy, groupMeterInputs, meterPhases, setMeterPresence }
+module.exports = { accumulateMeterEnergy, groupMeterInputs, meterEnergyTick, meterPhases, setMeterPresence, startMeterTimer }
