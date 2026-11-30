@@ -13,6 +13,12 @@ function createMeter (phases, initial = {}) {
       accumulateMeterEnergy({ changes, instance, phases, now: hours * HOUR })
       Object.assign(instance, changes)
       return changes
+    },
+    tick (hours) {
+      const changes = {}
+      accumulateMeterEnergy({ changes, instance, phases, now: hours * HOUR, tick: true })
+      Object.assign(instance, changes)
+      return changes
     }
   }
 }
@@ -173,5 +179,61 @@ describe('accumulateMeterEnergy', () => {
     meter.update(1, { 'Ac/L1/Voltage': 230 })
     const changes = meter.update(2, { 'Ac/L1/Power': 1000 })
     expect(changes['Ac/Energy/Forward']).toBeCloseTo(2, 5)
+  })
+})
+
+describe('accumulateMeterEnergy on a tick', () => {
+  test.each([
+    ['phase power', [1], { 'Ac/L1/Power': 1000 }],
+    ['Ac/Power', [1], { 'Ac/Power': 1000 }]
+  ])('counts the last %s up to the tick, and the next update only the rest', (_, phases, power) => {
+    const meter = createMeter(phases)
+    meter.update(0, power)
+    expect(meter.tick(1)['Ac/Energy/Forward']).toBeCloseTo(1, 5)
+    meter.update(1.5, power)
+    expect(meter.instance['Ac/Energy/Forward']).toBeCloseTo(1.5, 5)
+  })
+
+  test('keeps the source of the last update', () => {
+    const meter = createMeter([1])
+    meter.update(0, { 'Ac/L1/Power': 1000 })
+    meter.tick(1)
+    meter.update(2, { 'Ac/L1/Power': 1000 })
+    expect(meter.instance['Ac/L1/Energy/Forward']).toBeCloseTo(2, 5)
+  })
+
+  test('counts nothing before the first power update', () => {
+    const meter = createMeter([1], { 'Ac/L1/Power': 1000 })
+    expect(meter.tick(1)).toEqual({})
+    meter.update(2, { 'Ac/L1/Power': 1000 })
+    expect(meter.instance['Ac/Energy/Forward']).toBeUndefined()
+  })
+
+  // The counter's growth arrives with the next update; an estimate would count it twice
+  test.each([
+    ['a phase counter', { 'Ac/L1/Power': 1000, 'Ac/L1/Energy/Forward': 10 }],
+    ['a total counter', { 'Ac/Power': 1000, 'Ac/Energy/Forward': 10 }]
+  ])('counts nothing when the last update had %s', (_, values) => {
+    const meter = createMeter([1])
+    meter.update(0, values)
+    expect(meter.tick(1)).toEqual({})
+  })
+
+  test('counts again once updates come without counters', () => {
+    const meter = createMeter([1])
+    meter.update(0, { 'Ac/L1/Power': 1000, 'Ac/L1/Energy/Forward': 10 })
+    meter.update(1, { 'Ac/L1/Power': 1000 })
+    meter.tick(2)
+    expect(meter.instance['Ac/L1/Energy/Forward']).toBeCloseTo(12, 5)
+  })
+
+  test('counts nothing while offline', () => {
+    const meter = createMeter([1])
+    meter.update(0, { 'Ac/L1/Power': 1000 })
+    setMeterPresence(meter.instance, false, 1 * HOUR)
+    meter.tick(5)
+    setMeterPresence(meter.instance, true, 10 * HOUR)
+    meter.tick(11)
+    expect(meter.instance['Ac/Energy/Forward']).toBeCloseTo(2, 5)
   })
 })

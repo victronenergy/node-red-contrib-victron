@@ -30,10 +30,17 @@ function groupMeterInputs (ifaceDesc) {
 // interval since the previous power update is integrated once, with the source of the update
 // that started it; when a message has both, the phase powers are used. A meter's own counters are
 // only supported in every message with the power (see the help).
-function accumulateMeterEnergy ({ changes, instance, phases, now }) {
+// A tick counts the last power up to now, so the energy grows between power updates.
+function accumulateMeterEnergy ({ changes, instance, phases, now, tick = false }) {
   const phaseKeys = phases.map(phase => ({ power: `Ac/L${phase}/Power`, energy: `Ac/L${phase}/Energy/Forward` }))
   const phaseUpdate = phaseKeys.some(({ power }) => power in changes)
-  if (!phaseUpdate && !('Ac/Power' in changes)) return
+  if (tick) {
+    // A meter's own counters grow with the next power update; an estimate now would be counted twice.
+    if (instance._powerSource == null || instance._meterCounters) return
+  } else {
+    if (!phaseUpdate && !('Ac/Power' in changes)) return
+    instance._meterCounters = 'Ac/Energy/Forward' in changes || phaseKeys.some(({ energy }) => energy in changes)
+  }
 
   const end = instance._offlineSince ?? now
   const lastTs = instance._lastPowerTimestamp
@@ -58,7 +65,7 @@ function accumulateMeterEnergy ({ changes, instance, phases, now }) {
   }
 
   instance._lastPowerTimestamp = end
-  instance._powerSource = phaseUpdate ? 'phases' : 'total'
+  if (!tick) instance._powerSource = phaseUpdate ? 'phases' : 'total'
 }
 
 // The presence hook of the meter devices: the time offline is cut out of the interval, so an
