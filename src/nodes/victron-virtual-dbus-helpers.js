@@ -217,6 +217,9 @@ function getPersistedChangedProps (items, ifaceDesc) {
     .filter(propName => ifaceDesc.properties[propName]?.persist)
 }
 
+// org.freedesktop.DBus.RequestName flags: none, so the request queues behind the current owner
+const DBUS_NAME_FLAG_NO_FLAGS = 0x0
+
 // org.freedesktop.DBus.RequestName reply codes
 const NAME_REPLY_PRIMARY_OWNER = 1
 const NAME_REPLY_IN_QUEUE = 2
@@ -251,7 +254,7 @@ function requestServiceName (bus, serviceName, { onAcquired = () => {}, onQueued
     }
   }
 
-  bus.requestName(serviceName, 0x0, (err, retCode) => {
+  bus.requestName(serviceName, DBUS_NAME_FLAG_NO_FLAGS, (err, retCode) => {
     if (stopped) return
     if (err) {
       onError(err instanceof Error ? err : new Error(String(err)))
