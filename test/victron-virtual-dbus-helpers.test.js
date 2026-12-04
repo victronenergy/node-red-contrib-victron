@@ -211,3 +211,61 @@ describe('getPersistedChangedProps', () => {
     expect(getPersistedChangedProps([item('/Unknown', 1)], ifaceDesc)).toEqual([])
   })
 })
+
+describe('requestServiceName', () => {
+  const { EventEmitter } = require('events')
+  const { requestServiceName } = require('../src/nodes/victron-virtual-dbus-helpers')
+  const NAME = 'com.victronenergy.switch.virtual_test'
+  const nameAcquired = (name = NAME) => ({ type: 4, interface: 'org.freedesktop.DBus', member: 'NameAcquired', body: [name] })
+
+  function setup (reply) {
+    const bus = { connection: new EventEmitter(), requestName: jest.fn((_n, _f, cb) => reply(cb)) }
+    const callbacks = { onAcquired: jest.fn(), onQueued: jest.fn(), onError: jest.fn() }
+    const stopWaiting = requestServiceName(bus, NAME, callbacks)
+    return { bus, callbacks, stopWaiting }
+  }
+
+  it('requests the name with flags 0 so it queues behind a stale owner', () => {
+    const { bus } = setup(cb => cb(null, 1))
+    expect(bus.requestName).toHaveBeenCalledWith(NAME, 0x0, expect.any(Function))
+  })
+
+  it.each([1, 4])('calls onAcquired for reply %i', (code) => {
+    const { callbacks } = setup(cb => cb(null, code))
+    expect(callbacks.onAcquired).toHaveBeenCalledTimes(1)
+    expect(callbacks.onQueued).not.toHaveBeenCalled()
+  })
+
+  it('calls onQueued, then onAcquired when the bus hands the name over', () => {
+    const { bus, callbacks } = setup(cb => cb(null, 2))
+    expect(callbacks.onQueued).toHaveBeenCalledTimes(1)
+    expect(callbacks.onAcquired).not.toHaveBeenCalled()
+
+    bus.connection.emit('message', nameAcquired('com.victronenergy.switch.virtual_other'))
+    expect(callbacks.onAcquired).not.toHaveBeenCalled()
+
+    bus.connection.emit('message', nameAcquired())
+    bus.connection.emit('message', nameAcquired())
+    expect(callbacks.onAcquired).toHaveBeenCalledTimes(1)
+    expect(bus.connection.listenerCount('message')).toBe(0)
+  })
+
+  it('ignores NameAcquired after stopWaiting', () => {
+    const { bus, callbacks, stopWaiting } = setup(cb => cb(null, 2))
+    stopWaiting()
+    bus.connection.emit('message', nameAcquired())
+    expect(callbacks.onAcquired).not.toHaveBeenCalled()
+    expect(bus.connection.listenerCount('message')).toBe(0)
+  })
+
+  it('treats EXISTS (3) as an error', () => {
+    const { callbacks } = setup(cb => cb(null, 3))
+    expect(callbacks.onError).toHaveBeenCalledWith(expect.objectContaining({ message: 'Dbus errorcode 3' }))
+    expect(callbacks.onAcquired).not.toHaveBeenCalled()
+  })
+
+  it('passes bus errors to onError', () => {
+    const { callbacks } = setup(cb => cb(new Error('boom')))
+    expect(callbacks.onError).toHaveBeenCalledWith(expect.objectContaining({ message: 'boom' }))
+  })
+})

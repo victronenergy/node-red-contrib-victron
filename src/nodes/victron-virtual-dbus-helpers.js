@@ -217,4 +217,79 @@ function getPersistedChangedProps (items, ifaceDesc) {
     .filter(propName => ifaceDesc.properties[propName]?.persist)
 }
 
-module.exports = { sanitizeIdForDbus, getTcpBusAddress, callAddSettingsWithRetry, getDeviceInstance, registerInputHandler, flushPendingInputs, createDebouncedSetters, getPersistedChangedProps }
+// org.freedesktop.DBus.RequestName flags: none, so the request queues behind the current owner
+const DBUS_NAME_FLAG_NO_FLAGS = 0x0
+
+// org.freedesktop.DBus.RequestName reply codes
+const NAME_REPLY_PRIMARY_OWNER = 1
+const NAME_REPLY_IN_QUEUE = 2
+const NAME_REPLY_ALREADY_OWNER = 4
+const DBUS_MESSAGE_TYPE_SIGNAL = 4
+
+/**
+ * Requests a well-known D-Bus service name, queueing behind any current owner.
+ *
+ * After an unclean restart, a stale connection (e.g. a half-open TCP socket the GX has not
+ * dropped yet) can still own the name. Requesting with DO_NOT_QUEUE then fails with EXISTS,
+ * and the device never appears once the stale owner goes away. With flags 0 the bus queues
+ * this connection and hands it the name (NameAcquired) as soon as the old owner is gone.
+ *
+ * @param {object} bus - dbus-native bus
+ * @param {string} serviceName - name to request
+ * @param {object} callbacks
+ * @param {Function} [callbacks.onAcquired] - this connection owns the name (now, or later after being queued)
+ * @param {Function} [callbacks.onQueued] - another connection owns the name; waiting for it
+ * @param {Function} [callbacks.onError] - called with an Error when the request failed
+ * @returns {Function} stopWaiting - stops waiting for a queued name (does not release it)
+ */
+function requestServiceName (bus, serviceName, { onAcquired = () => {}, onQueued = () => {}, onError = () => {} } = {}) {
+  let stopped = false
+  let listener = null
+
+  function stopWaiting () {
+    stopped = true
+    if (listener) {
+      bus.connection.removeListener('message', listener)
+      listener = null
+    }
+  }
+
+  bus.requestName(serviceName, DBUS_NAME_FLAG_NO_FLAGS, (err, retCode) => {
+    if (stopped) return
+    if (err) {
+      onError(err instanceof Error ? err : new Error(String(err)))
+      return
+    }
+    if (retCode === NAME_REPLY_PRIMARY_OWNER || retCode === NAME_REPLY_ALREADY_OWNER) {
+      onAcquired()
+      return
+    }
+    if (retCode === NAME_REPLY_IN_QUEUE) {
+      if (bus.connection && typeof bus.connection.on === 'function') {
+        listener = (msg) => {
+          if (msg && msg.type === DBUS_MESSAGE_TYPE_SIGNAL &&
+              msg.interface === 'org.freedesktop.DBus' && msg.member === 'NameAcquired' &&
+              Array.isArray(msg.body) && msg.body[0] === serviceName) {
+            stopWaiting()
+            onAcquired()
+          }
+        }
+        bus.connection.on('message', listener)
+      }
+      onQueued()
+      return
+    }
+    onError(new Error(`Dbus errorcode ${retCode}`))
+  })
+
+  return stopWaiting
+}
+
+const WAITING_FOR_NAME_STATUS = { fill: 'yellow', shape: 'ring', text: 'waiting for D-Bus name' }
+
+function waitingForNameWarning (serviceName) {
+  return `Service name "${serviceName}" is owned by another D-Bus connection. Waiting for it to be released; ` +
+    'if this does not clear, the same device may be running in another Node-RED instance.'
+}
+
+module.exports = { sanitizeIdForDbus, getTcpBusAddress, callAddSettingsWithRetry, getDeviceInstance, registerInputHandler, flushPendingInputs, createDebouncedSetters, getPersistedChangedProps, requestServiceName, WAITING_FOR_NAME_STATUS, waitingForNameWarning }

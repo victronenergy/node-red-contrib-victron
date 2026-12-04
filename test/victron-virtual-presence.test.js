@@ -1,5 +1,6 @@
 /* eslint-env jest */
 
+const { EventEmitter } = require('events')
 const { makeSetPresence } = require('../src/nodes/victron-virtual/helpers')
 
 describe('makeSetPresence', () => {
@@ -8,7 +9,9 @@ describe('makeSetPresence', () => {
       presenceConnected,
       serviceName: 'com.victronenergy.battery.virtual_test',
       status: jest.fn(),
+      warn: jest.fn(),
       bus: {
+        connection: new EventEmitter(),
         requestName: jest.fn(),
         releaseName: jest.fn()
       }
@@ -64,22 +67,42 @@ describe('makeSetPresence', () => {
 
       makeSetPresence(node, text, iface)(true, done)
 
-      expect(node.bus.requestName).toHaveBeenCalledWith(node.serviceName, 0x4, expect.any(Function))
+      expect(node.bus.requestName).toHaveBeenCalledWith(node.serviceName, 0x0, expect.any(Function))
       expect(node.presenceConnected).toBe(true)
       expect(node.status).toHaveBeenCalledWith({ fill: 'green', shape: 'dot', text: 'Virtual battery (100)' })
       expect(done).toHaveBeenCalled()
     })
 
-    test('also accepts retCode 3 (name already owned)', () => {
+    test('waits in the queue when another connection owns the name (retCode 2)', () => {
       const node = createMockNode(false)
-      node.bus.requestName.mockImplementation((_name, _flags, cb) => cb(null, 3))
+      node.bus.requestName.mockImplementation((_name, _flags, cb) => cb(null, 2))
       const done = jest.fn()
 
       makeSetPresence(node, text, iface)(true, done)
 
       expect(node.presenceConnected).toBe(true)
-      expect(node.status).toHaveBeenCalledWith({ fill: 'green', shape: 'dot', text: 'Virtual battery (100)' })
-      expect(done).toHaveBeenCalled()
+      expect(node.status).toHaveBeenCalledWith({ fill: 'yellow', shape: 'ring', text: 'waiting for D-Bus name' })
+      expect(node.warn).toHaveBeenCalled()
+      expect(done).toHaveBeenCalledTimes(1)
+
+      node.bus.connection.emit('message', { type: 4, interface: 'org.freedesktop.DBus', member: 'NameAcquired', body: [node.serviceName] })
+
+      expect(node.status).toHaveBeenLastCalledWith({ fill: 'green', shape: 'dot', text: 'Virtual battery (100)' })
+      expect(done).toHaveBeenCalledTimes(1)
+    })
+
+    test('stops waiting for a queued name when disconnected', () => {
+      const node = createMockNode(false)
+      node.bus.requestName.mockImplementation((_name, _flags, cb) => cb(null, 2))
+      node.bus.releaseName.mockImplementation((_name, cb) => cb(null))
+      const setPresence = makeSetPresence(node, text, iface)
+
+      setPresence(true, jest.fn())
+      setPresence(false, jest.fn())
+      node.bus.connection.emit('message', { type: 4, interface: 'org.freedesktop.DBus', member: 'NameAcquired', body: [node.serviceName] })
+
+      expect(node.presenceConnected).toBe(false)
+      expect(node.status).toHaveBeenLastCalledWith({ fill: 'grey', shape: 'ring', text: 'Virtual battery (100) - offline' })
     })
 
     test('does not change state when requestName errors', () => {
@@ -94,9 +117,9 @@ describe('makeSetPresence', () => {
       expect(done).toHaveBeenCalled()
     })
 
-    test('does not change state when requestName returns unexpected retCode', () => {
+    test('does not change state when requestName returns EXISTS (retCode 3)', () => {
       const node = createMockNode(false)
-      node.bus.requestName.mockImplementation((_name, _flags, cb) => cb(null, 2))
+      node.bus.requestName.mockImplementation((_name, _flags, cb) => cb(null, 3))
       const done = jest.fn()
 
       makeSetPresence(node, text, iface)(true, done)
@@ -134,7 +157,7 @@ describe('makeSetPresence', () => {
 
     test.each([
       ['going offline', true, false, (bus) => bus.releaseName.mockImplementation((_name, cb) => cb(new Error('bus error')))],
-      ['coming back', false, true, (bus) => bus.requestName.mockImplementation((_name, _flags, cb) => cb(null, 2))]
+      ['coming back', false, true, (bus) => bus.requestName.mockImplementation((_name, _flags, cb) => cb(null, 3))]
     ])('is not called when D-Bus refuses %s', (_, from, to, refuse) => {
       const node = createMockNode(from)
       refuse(node.bus)
@@ -143,6 +166,23 @@ describe('makeSetPresence', () => {
       makeSetPresence(node, text, iface, onPresenceChange)(to, jest.fn())
 
       expect(onPresenceChange).not.toHaveBeenCalled()
+    })
+
+    test('is called once when the name is queued and acquired later', () => {
+      const node = createMockNode(false)
+      node.bus.requestName.mockImplementation((_name, _flags, cb) => cb(null, 2))
+      const onPresenceChange = jest.fn()
+
+      makeSetPresence(node, text, iface, onPresenceChange)(true, jest.fn())
+      node.bus.connection.emit('message', {
+        type: 4,
+        interface: 'org.freedesktop.DBus',
+        member: 'NameAcquired',
+        body: [node.serviceName]
+      })
+
+      expect(onPresenceChange).toHaveBeenCalledTimes(1)
+      expect(onPresenceChange).toHaveBeenCalledWith(iface, true)
     })
   })
 })
