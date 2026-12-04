@@ -1791,7 +1791,7 @@
         "mode": "both"
       },
       {
-        "path": "/Settings/DynamicEss/BatteryDishargeLimit",
+        "path": "/Settings/DynamicEss/BatteryDischargeLimit",
         "type": "float",
         "name": "Battery discharge limit (kW)",
         "mode": "both"
@@ -2327,7 +2327,7 @@
         "name": "Connected"
       },
       {
-        "path": "/LastUpdated/ChargingStarted",
+        "path": "/LastUpdated/Charging",
         "type": "integer",
         "name": "Last charging state update (Unix timestamp)"
       },
@@ -2337,9 +2337,9 @@
         "name": "Last EV contact (Unix timestamp)"
       },
       {
-        "path": "/LastUpdated/Position",
+        "path": "/LastUpdated/Location",
         "type": "integer",
-        "name": "Last position update (Unix timestamp)"
+        "name": "Last location update (Unix timestamp)"
       },
       {
         "path": "/LastUpdated/ProviderContact",
@@ -2724,7 +2724,7 @@
         "name": "Run time since last test run (seconds)"
       },
       {
-        "path": "/TodayRunTime",
+        "path": "/TodayRuntime",
         "type": "float",
         "name": "Today's run time (seconds)"
       }
@@ -2800,7 +2800,7 @@
         "name": "Engine coolant temperature (°C)"
       },
       {
-        "path": "/Engine/ExaustTemperature",
+        "path": "/Engine/ExhaustTemperature",
         "type": "float",
         "name": "Engine exhaust temperature (°C)"
       },
@@ -3009,7 +3009,7 @@
         "name": "Engine coolant temperature (Degrees celsius)"
       },
       {
-        "path": "/Engine/ExaustTemperature",
+        "path": "/Engine/ExhaustTemperature",
         "type": "float",
         "name": "Engine exhaust temperature (Degrees celsius)"
       },
