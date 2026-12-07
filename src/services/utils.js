@@ -91,7 +91,8 @@ const WILDCARD_MAPPINGS = {
       BmsPreAlarm: 'Low cell voltage imminent (BMS)',
       GridLost: 'Grid lost',
       HighTemperature: 'Temperature too high'
-    }
+    },
+    unit: { 0: '1', 1: '2', 2: '3', 3: '4', 4: '5', 5: '6', 6: '7', 7: '8', 8: '9', 9: '10', 10: '11', 11: '12' }
   },
   multi: {
     alarm: {
