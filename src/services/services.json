@@ -1965,6 +1965,12 @@
     },
     "pulsemeter": [
       {
+        "path": "/CustomName",
+        "type": "string",
+        "name": "Custom name",
+        "mode": "both"
+      },
+      {
         "path": "/Aggregate",
         "type": "float",
         "name": "Pulse meter aggregate"
@@ -3735,6 +3741,12 @@
       }
     ],
     "heatpump": [
+      {
+        "path": "/CustomName",
+        "type": "string",
+        "name": "Custom name",
+        "mode": "both"
+      },
       {
         "path": "/SwitchableOutput/{type}/State",
         "type": "enum",
@@ -5612,9 +5624,9 @@
         "mode": "both"
       },
       {
-        "path": "/Devices/{index}/ExtendStatus/RelayTestOk",
+        "path": "/Devices/{unit}/ExtendStatus/RelayTestOk",
         "type": "enum",
-        "name": "Relay test OK (device {index})",
+        "name": "Relay test OK for VE.Bus unit {unit}",
         "enum": {
           "0": "No",
           "1": "Yes"

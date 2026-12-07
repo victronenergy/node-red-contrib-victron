@@ -2717,14 +2717,14 @@ Questions can also be asked within the Node-RED space on the Victron Energy comm
 <p>With this node it is possible to read the digital inputs from the Venus device. The node only shows the enabled digital inputs, so first make sure to enable the input from the Venus OS GUI (<i>Settings -> I/O -> digital inputs</i>) for the desired readout.</p><p>Depending on the selected type of input, different measurements become available.</p><p>Also see the section on <a href="https://www.victronenergy.com/media/pg/Cerbo_GX/en/digital-inputs.html">digital inputs</a> in the Cerbo GX manual.</p>
 <h3>Digitalinput</h3>
 <dl class="message-properties">
+  <dt class="optional">Custom name<span class="property-type">string</span></dt>
+  <dd>Dbus path: <b>/CustomName</b><span class="property-mode"> (Mode: both)</span>
+</dd>
   <dt class="optional">Pulse meter aggregate<span class="property-type">float</span></dt>
   <dd>Dbus path: <b>/Aggregate</b><span class="property-mode"></span>
 </dd>
   <dt class="optional">Pulse meter count<span class="property-type">float</span></dt>
   <dd>Dbus path: <b>/Count</b><span class="property-mode"></span>
-</dd>
-  <dt class="optional">Custom name<span class="property-type">string</span></dt>
-  <dd>Dbus path: <b>/CustomName</b><span class="property-mode"> (Mode: both)</span>
 </dd>
   <dt class="optional">Digital input alarm<span class="property-type">enum</span></dt>
   <dd>Dbus path: <b>/Alarm</b><span class="property-mode"></span>
@@ -6125,6 +6125,9 @@ Questions can also be asked within the Node-RED space on the Victron Energy comm
   <li>0 - Manual</li>
   <li>1 - Auto</li>
 </ul></dd>
+  <dt class="optional">Custom name<span class="property-type">string</span></dt>
+  <dd>Dbus path: <b>/CustomName</b><span class="property-mode"> (Mode: both)</span>
+</dd>
 </dl>
 </script>
 
@@ -6163,6 +6166,9 @@ Questions can also be asked within the Node-RED space on the Victron Energy comm
   <li>0 - Manual</li>
   <li>1 - Auto</li>
 </ul></dd>
+  <dt class="optional">Custom name<span class="property-type">string</span></dt>
+  <dd>Dbus path: <b>/CustomName</b><span class="property-mode"> (Mode: both)</span>
+</dd>
 </dl>
 </script>
 
@@ -6656,8 +6662,8 @@ Questions can also be asked within the Node-RED space on the Victron Energy comm
   <li>0 - Disabled</li>
   <li>1 - Enabled</li>
 </ul></dd>
-  <dt class="optional" style="padding-top: 8px; padding-left: 8px;">Relay test OK (device <code style="background-color: #e1f5fe; color: #01579b; font-weight: bold; padding: 1px 3px; border-radius: 3px;">{index}</code>)<span class="property-type">enum</span></dt>
-  <dd style="padding-top: 8px; padding-left: 8px;">Dbus path: <b>/Devices/<code style="background-color: #e1f5fe; color: #01579b; font-weight: bold; padding: 1px 3px; border-radius: 3px;">{index}</code>/ExtendStatus/RelayTestOk</b><span class="property-mode"></span>
+  <dt class="optional" style="padding-top: 8px; padding-left: 8px;">Relay test OK for VE.Bus unit <code style="background-color: #e1f5fe; color: #01579b; font-weight: bold; padding: 1px 3px; border-radius: 3px;">{unit}</code><span class="property-type">enum</span></dt>
+  <dd style="padding-top: 8px; padding-left: 8px;">Dbus path: <b>/Devices/<code style="background-color: #e1f5fe; color: #01579b; font-weight: bold; padding: 1px 3px; border-radius: 3px;">{unit}</code>/ExtendStatus/RelayTestOk</b><span class="property-mode"></span>
 <ul>
   <li>0 - No</li>
   <li>1 - Yes</li>
@@ -6992,8 +6998,8 @@ Questions can also be asked within the Node-RED space on the Victron Energy comm
   <li>0 - Disabled</li>
   <li>1 - Enabled</li>
 </ul></dd>
-  <dt class="optional" style="padding-top: 8px; padding-left: 8px;">Relay test OK (device <code style="background-color: #e1f5fe; color: #01579b; font-weight: bold; padding: 1px 3px; border-radius: 3px;">{index}</code>)<span class="property-type">enum</span></dt>
-  <dd style="padding-top: 8px; padding-left: 8px;">Dbus path: <b>/Devices/<code style="background-color: #e1f5fe; color: #01579b; font-weight: bold; padding: 1px 3px; border-radius: 3px;">{index}</code>/ExtendStatus/RelayTestOk</b><span class="property-mode"></span>
+  <dt class="optional" style="padding-top: 8px; padding-left: 8px;">Relay test OK for VE.Bus unit <code style="background-color: #e1f5fe; color: #01579b; font-weight: bold; padding: 1px 3px; border-radius: 3px;">{unit}</code><span class="property-type">enum</span></dt>
+  <dd style="padding-top: 8px; padding-left: 8px;">Dbus path: <b>/Devices/<code style="background-color: #e1f5fe; color: #01579b; font-weight: bold; padding: 1px 3px; border-radius: 3px;">{unit}</code>/ExtendStatus/RelayTestOk</b><span class="property-mode"></span>
 <ul>
   <li>0 - No</li>
   <li>1 - Yes</li>
