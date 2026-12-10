@@ -1,4 +1,5 @@
 const { enableS2Support } = require('../s2-support')
+const { editorOutputCount } = require('../helpers')
 const { buildMinimalMeterProperties, initializeMinimalMeter } = require('./shared/minimal-meter')
 const { accumulateMeterEnergy, meterEnergyTick, meterPhases, setMeterPresence, startMeterTimer } = require('./shared/meter-energy')
 
@@ -119,7 +120,7 @@ function initialize (config, ifaceDesc, iface, node) {
   // Opportunity Loads only needs /S2/0/Rm, Dynamic ESS also needs charging control (/Mode Auto).
   // enable_s2support is shared by all device types, so a node switched to EV charger can carry
   // it from another type; only the saved output count shows the user chose S2 here.
-  if (Number(config.outputs) > 1) {
+  if (Number(config.outputs) === editorOutputCount(config, module.exports)) {
     enableS2Support({
       config,
       ifaceDesc,
@@ -261,5 +262,6 @@ module.exports = {
   tick,
   startTimer,
   label: 'EV charger',
-  supportsS2: true
+  supportsS2: true,
+  powerGuardDirections: ['consumption']
 }

@@ -56,4 +56,18 @@ function makeSetPresence (node, text, iface, onPresenceChange) {
   }
 }
 
-module.exports = { makeSetPresence }
+/**
+ * The output count the editor saves for a device type with one output of its own: the
+ * passthrough, then the S2 and the PowerGuard output when enabled (outputRoles() in
+ * victron-virtual-functions.js). With another count it is not clear which output is which.
+ * @param {object} config - Node config
+ * @param {object} deviceModule - Device type module
+ * @returns {number}
+ */
+function editorOutputCount (config, deviceModule) {
+  const s2 = deviceModule.supportsS2 && config.enable_s2support
+  const powerGuard = deviceModule.powerGuardDirections?.some(direction => config[`powerguard_${direction}`])
+  return 1 + (s2 ? 1 : 0) + (powerGuard ? 1 : 0)
+}
+
+module.exports = { makeSetPresence, editorOutputCount }

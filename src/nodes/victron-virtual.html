@@ -17,6 +17,8 @@
             acload_auto_energy: {value: true, required: false},
             enable_s2support: {value: false, required: false},
             s2_measurement_type: {value: '3_PHASE_SYMMETRIC', required: false},
+            powerguard_consumption: {value: false, required: false},
+            powerguard_production: {value: false, required: false},
             // heatpump
             heatpump_position: {value: 0, required: false},
             heatpump_nrofphases: {value: 1, required: false},
@@ -126,6 +128,8 @@
             // (a separate function, not sharing this closure) can thread the same data through too.
             const deviceCapabilities = {};
             self.__deviceCapabilities = deviceCapabilities;
+            // Left over when the dialog was closed with Delete, then undone; set again below
+            delete self.__savedOutputRoles;
 
             // The handlers below work on a draft, which oneditsave applies to the node. Node-RED
             // compares the node with its state just before oneditsave, so values written onto the
@@ -161,13 +165,15 @@
 
             $.getJSON('victron/virtual-device-types')
                 .done(function(deviceTypes) {
+                    // A late answer for a dialog that was closed, maybe reopened since: leave it alone.
+                    if (self.__editDraft !== draft) return;
                     const $select = $('#node-input-device');
                     $select.empty();
                     if (isDeployed) {
-                        const current = deviceTypes.find(dt => dt.value === draft.device) ||
-                            { value: draft.device, label: draft.device };
-                        deviceCapabilities[current.value] = current;
-                        $select.append($('<option>', { value: current.value, text: current.label }));
+                        // A type the server did not return stays out of deviceCapabilities: its outputs are unknown.
+                        const current = deviceTypes.find(dt => dt.value === draft.device);
+                        if (current) deviceCapabilities[current.value] = current;
+                        $select.append($('<option>', { value: draft.device, text: current ? current.label : draft.device }));
                     } else {
                         deviceTypes.forEach(function(dt) {
                             if (dt.legacyOnly) return;
@@ -181,6 +187,7 @@
                     console.error('Failed to load virtual device types');
                 })
                 .always(function() {
+                    if (self.__editDraft !== draft) return;
                     if (isDeployed) {
                         $('#node-input-device')
                             .prop('disabled', true)
@@ -191,6 +198,7 @@
                         checkSelectedVirtualDevice(draft, deviceCapabilities);
                         draft.device = v.target.value;
                         window.__victron.clearUnsupportedS2(draft, deviceCapabilities);
+                        window.__victron.clearUnsupportedPowerGuard(draft, deviceCapabilities);
                         updateOutputs(draft, deviceCapabilities);
                     });
 
@@ -200,8 +208,12 @@
                         $('#node-input-default_values-no').prop('checked', true);
                     }
 
-                    window.__victron.clearStaleEvcsS2(draft, self.outputs);
-                    updateOutputs(draft, deviceCapabilities);
+                    window.__victron.clearStaleEvcsS2(draft, self.outputs, deviceCapabilities);
+                    // Without the device type, Done leaves the outputs as saved.
+                    if (deviceCapabilities[draft.device]) {
+                        self.__savedOutputRoles = window.__victron.outputRoles(draft, deviceCapabilities);
+                        updateOutputs(draft, deviceCapabilities);
+                    }
                     checkSelectedVirtualDevice(draft, deviceCapabilities);
 
                     // Populate EV charger dropdown from live D-Bus cache
@@ -227,6 +239,7 @@
         },
         oneditcancel: function() {
             delete this.__editDraft;
+            delete this.__savedOutputRoles;
         },
         oneditsave: function() {
             const { validateSwitchConfig, SWITCH_TYPE_CONFIGS, updateOutputs, applyEditDraft } = window.__victron;
@@ -235,6 +248,8 @@
                 applyEditDraft(this, this.__editDraft);
                 delete this.__editDraft;
             }
+            const savedOutputRoles = this.__savedOutputRoles;
+            delete this.__savedOutputRoles;
 
             this.default_values = $('#node-input-default_values-yes').is(':checked');
 
@@ -320,7 +335,9 @@
                 this.ev_evcs_device_instance = (evcsVal !== '' && evcsVal != null) ? parseInt(evcsVal, 10) : null;
             }
 
-            updateOutputs(this, this.__deviceCapabilities || {});
+            if (savedOutputRoles) {
+                updateOutputs(this, this.__deviceCapabilities, savedOutputRoles);
+            }
         }
     });
 
@@ -339,6 +356,7 @@
             <input type="text" id="node-input-name" placeholder="Name">
         </div>
         <input type="hidden" id="node-input-instance">
+        <input type="hidden" id="node-input-outputs">
         <div class="form-row">
             <label for="node-input-device"><i class="fa fa-microchip"></i> Device</label>
             <select id="node-input-device" required></select>
@@ -464,6 +482,23 @@
                 <option value="L2">Single phase L2</option>
                 <option value="L3">Single phase L3</option>
             </select>
+        </div>
+        <div class="form-row input-powerguard-consumption victron-checkbox" style="display:none">
+            <input type="checkbox" id="node-input-powerguard_consumption">
+            <label for="node-input-powerguard_consumption">
+                PowerGuard consumption limiting
+                <i class="fa fa-info-circle tooltip-icon" data-tooltip="Lets PowerGuard on the GX limit what this device consumes. The limits come out of the PowerGuard output; your flow has to apply them."></i>
+            </label>
+        </div>
+        <div class="form-row input-powerguard-production victron-checkbox" style="display:none">
+            <input type="checkbox" id="node-input-powerguard_production">
+            <label for="node-input-powerguard_production">
+                PowerGuard production limiting
+                <i class="fa fa-info-circle tooltip-icon" data-tooltip="Lets PowerGuard on the GX limit what this device produces. The limits come out of the PowerGuard output; your flow has to apply them."></i>
+            </label>
+        </div>
+        <div class="form-tips form-tips-visible input-powerguard-note" style="display:none">
+            <p><strong>Note:</strong> PowerGuard support is experimental and subject to change. See <a href="https://github.com/victronenergy/libpowerguard" class="blue-link" target="_blank" rel="noopener noreferrer">libpowerguard</a> for the PowerGuard API.</p>
         </div>
         <div class="input-battery">
             <div class="form-row" id="battery-capacity">
@@ -871,6 +906,70 @@ When `msg.connected` is set, no payload processing takes place - the message is 
 Every output message from the node carries `msg.connected` indicating the current presence state (`true` when visible on the system, `false` when offline). The node status shows a grey ring when the device is intentionally offline.
 
 The _Start disconnected_ option in the edit dialog causes the device to remain invisible after deployment until it receives `msg.connected = true`. This is useful when the flow controls visibility based on whether data is actually being received.
+
+### PowerGuard
+
+PowerGuard on the GX limits what the devices behind a grid connection consume
+or produce, so that a fuse or breaker does not trip. The EV charger, PV
+inverter and battery can take part. Enable "PowerGuard consumption limiting"
+or "PowerGuard production limiting"; the dialog shows only the directions that
+fit the device. The node gets a PowerGuard output, always the last one, and the
+device gets the `/PowerGuard/...` paths. Without that output, or without wires
+on it, the device gets no paths; if a warning says so, open the node, press
+Done and wire the output. Wiring or unwiring it sets the device up again, as
+after a reconnect: it leaves the GX for about a second and comes back online,
+or offline with "Start disconnected", whatever `msg.connected` set before.
+
+PowerGuard writes the limits, and each write comes out on the PowerGuard
+output:
+
+```javascript
+msg.topic = 'PowerGuard'
+msg.connected = true
+msg.payload = {
+    consumption: { active: true, power: 7400, current: { L1: 16, L2: 16, L3: 16 } }
+}
+```
+
+A limit of `-1` means no limit. While `active` is `true`, apply the most
+restrictive of the power and current limits to the real device. PowerGuard
+writes the paths one by one, so expect several messages in a row, each with all
+values. A write of an unchanged value also comes out. The node also sends one
+message when it connects to the GX, also after a reconnect, and when
+`msg.connected` takes the device offline or back online. The limits do not
+survive any of these, so the message is inactive and without limits.
+`msg.connected` tells whether the device is online. With "Start disconnected"
+the first message comes once the device is offline.
+
+The current limits are for the phases the device reports on: a single phase EV
+charger on L2 only gets `L2`. The battery has no AC phases and only gets a
+power limit.
+
+When the flow cannot limit the real device, it gives up limiting by sending
+`{"/PowerGuard/Consumption/Active": 0}` (or `Production`); PowerGuard retries
+later. The flow can write the other PowerGuard paths too, to test or to use
+them without PowerGuard: `Active` as an integer (`0` is inactive, anything else
+active), a limit as `-1` or more. The last write wins, from the flow or from
+PowerGuard. A write from the flow also comes out on the PowerGuard output, so
+do not wire the output straight back to the logic that sends it. The node refuses a message with a write to a direction
+that is not enabled.
+
+The node does not limit the real device by itself. When Node-RED stops, or
+the node is deleted or loses its PowerGuard options, the flow gets no last
+message and PowerGuard can no longer limit the device. So give the real device
+its own fallback that makes it safe within seconds. As a guide, PowerGuard
+brings a load at twice its limit down to half the limit in about 6 seconds.
+For an EV charger, stopping the charge is the safest fallback.
+
+To let PowerGuard control the device, link it to a congestion group: on
+`com.victronenergy.powerguard`, write the device instance of the congestion
+group (a `com.victronenergy.congestiongroup` service) to
+`/Link/<service type>_<device instance>/CongestionGroupInstance`, e.g.
+`/Link/evcharger_100/CongestionGroupInstance`.
+
+Note that the PowerGuard support is experimental and subject to change.
+PowerGuard itself is not in a released Venus OS version yet. The PowerGuard API
+is documented in [libpowerguard](https://github.com/victronenergy/libpowerguard).
 
 ### AC Load
 

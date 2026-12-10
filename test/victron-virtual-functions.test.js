@@ -8,6 +8,7 @@ const {
   updateSwitchLivePreview,
   fetchDeviceCapabilities,
   clearUnsupportedS2,
+  clearUnsupportedPowerGuard,
   clearStaleEvcsS2,
   SWITCH_TYPE_DOCS
 } = require('./fixtures/victron-virtual-functions.cjs')
@@ -768,6 +769,44 @@ describe('General victron-virtual-functions coverage (non-switch)', () => {
       expect(mockS2Measurement.hide).toHaveBeenCalled()
       expect(mockS2Checkbox.off).not.toHaveBeenCalledWith('change.s2support')
     })
+
+    test('shows the PowerGuard checkbox of each direction the device declares, and adds the output when ticked', () => {
+      const elements = {
+        'select#node-input-device': createMockElement({ val: 'evcs' }),
+        '.input-powerguard-consumption': createMockElement(),
+        '.input-powerguard-production': createMockElement(),
+        '#node-input-powerguard_consumption': createMockElement({ is: true }),
+        '#node-input-outputs': createMockElement()
+      }
+      const context = { device: 'evcs' }
+      global.$.mockImplementation(selector => elements[selector] ?? createMockElement())
+
+      checkSelectedVirtualDevice(context, { evcs: { powerGuardDirections: ['consumption'] } })
+
+      expect(elements['.input-powerguard-consumption'].toggle).toHaveBeenCalledWith(true)
+      expect(elements['.input-powerguard-production'].toggle).toHaveBeenCalledWith(false)
+
+      const [, onChange] = elements['#node-input-powerguard_consumption'].on.mock.calls[0]
+      onChange()
+      expect(context.powerguard_consumption).toBe(true)
+      expect(elements['#node-input-outputs'].val).toHaveBeenCalledWith(2)
+    })
+
+    test.each([
+      [['consumption'], true],
+      [[], false]
+    ])('shows the PowerGuard experimental note only with PowerGuard directions (%j)', (powerGuardDirections, shown) => {
+      const note = createMockElement()
+      global.$.mockImplementation(selector => {
+        if (selector === 'select#node-input-device') return createMockElement({ val: 'evcs' })
+        if (selector === '.input-powerguard-note') return note
+        return createMockElement()
+      })
+
+      checkSelectedVirtualDevice({ device: 'evcs' }, { evcs: { powerGuardDirections } })
+
+      expect(note.toggle).toHaveBeenCalledWith(shown)
+    })
   })
 
   describe('updateSwitchConfig', () => {
@@ -1376,7 +1415,38 @@ describe('clearUnsupportedS2', () => {
   })
 })
 
+describe('clearUnsupportedPowerGuard', () => {
+  const capabilities = {
+    evcs: { powerGuardDirections: ['consumption'] },
+    battery: { powerGuardDirections: ['consumption', 'production'] },
+    acload: { powerGuardDirections: [] }
+  }
+
+  beforeEach(() => {
+    global.$ = jest.fn(() => ({ prop: jest.fn() }))
+  })
+
+  afterEach(() => { delete global.$ })
+
+  test.each([
+    ['evcs', { powerguard_consumption: true, powerguard_production: false }],
+    ['battery', { powerguard_consumption: true, powerguard_production: true }],
+    ['acload', { powerguard_consumption: false, powerguard_production: false }]
+  ])('a change to %s leaves %j', (device, flags) => {
+    const context = { device, powerguard_consumption: true, powerguard_production: true }
+    clearUnsupportedPowerGuard(context, capabilities)
+    expect(context).toEqual({ device, ...flags })
+  })
+
+  test('unticks the checkbox of a cleared direction only', () => {
+    clearUnsupportedPowerGuard({ device: 'evcs', powerguard_production: true }, capabilities)
+    expect(global.$.mock.calls).toEqual([['#node-input-powerguard_production']])
+    expect(global.$.mock.results[0].value.prop).toHaveBeenCalledWith('checked', false)
+  })
+})
+
 describe('clearStaleEvcsS2', () => {
+  const capabilities = { evcs: { supportsS2: true, powerGuardDirections: ['consumption'] } }
   let checkbox
 
   beforeEach(() => {
@@ -1388,21 +1458,39 @@ describe('clearStaleEvcsS2', () => {
 
   test('clears an S2 flag an EV charger saved with one output carried over', () => {
     const context = { device: 'evcs', enable_s2support: true }
-    clearStaleEvcsS2(context, 1)
+    clearStaleEvcsS2(context, 1, capabilities)
     expect(context.enable_s2support).toBe(false)
     expect(checkbox.prop).toHaveBeenCalledWith('checked', false)
   })
 
   test('keeps S2 on an EV charger saved with the S2 output', () => {
     const context = { device: 'evcs', enable_s2support: true }
-    clearStaleEvcsS2(context, 2)
+    clearStaleEvcsS2(context, 2, capabilities)
     expect(context.enable_s2support).toBe(true)
     expect(checkbox.prop).not.toHaveBeenCalled()
   })
 
+  test('clears an S2 flag when the second output saved is the PowerGuard output', () => {
+    const context = { device: 'evcs', enable_s2support: true, powerguard_consumption: true }
+    clearStaleEvcsS2(context, 2, capabilities)
+    expect(context.enable_s2support).toBe(false)
+  })
+
+  test('keeps S2 on an EV charger saved with the S2 and the PowerGuard output', () => {
+    const context = { device: 'evcs', enable_s2support: true, powerguard_consumption: true }
+    clearStaleEvcsS2(context, 3, capabilities)
+    expect(context.enable_s2support).toBe(true)
+  })
+
+  test('keeps S2 when the device types could not be loaded', () => {
+    const context = { device: 'evcs', enable_s2support: true }
+    clearStaleEvcsS2(context, 2, {})
+    expect(context.enable_s2support).toBe(true)
+  })
+
   test('leaves other device types alone', () => {
     const context = { device: 'acload', enable_s2support: true }
-    clearStaleEvcsS2(context, 1)
+    clearStaleEvcsS2(context, 1, capabilities)
     expect(context.enable_s2support).toBe(true)
   })
 })

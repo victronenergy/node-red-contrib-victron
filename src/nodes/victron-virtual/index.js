@@ -12,7 +12,8 @@ const {
 const { validateVirtualDevicePayload, validateLightControls, debounce, refuseRemoteClient } = require('../../services/utils')
 const { handleSwitchOutputs } = require('../../services/virtual-switch')
 const { filterInactiveVirtualDevices, getDeployedDbusIds } = require('../../services/virtual-device-cleanup')
-const { makeSetPresence } = require('./helpers')
+const { makeSetPresence, editorOutputCount } = require('./helpers')
+const { enablePowerGuardSupport, clearPowerGuardLimits, powerGuardPayload, refusedPowerGuardInput } = require('./powerguard-support')
 const { sanitizeIdForDbus, registerInputHandler, flushPendingInputs, createDebouncedSetters, getPersistedChangedProps, requestServiceName, WAITING_FOR_NAME_STATUS, waitingForNameWarning } = require('../victron-virtual-dbus-helpers')
 
 const acloadModule = require('./device-type/acload')
@@ -115,7 +116,10 @@ DEVICE_TYPES.sort((a, b) => a.label.localeCompare(b.label))
 // Annotates DEVICE_TYPES with capability flags declared by each module (e.g. supportsS2), so the
 // editor can generalize S2-support UI/output wiring without hardcoding device names.
 function annotateDeviceTypesWithCapabilities (deviceTypes, modules) {
-  deviceTypes.forEach(dt => { dt.supportsS2 = modules[dt.value]?.supportsS2 === true })
+  deviceTypes.forEach(dt => {
+    dt.supportsS2 = modules[dt.value]?.supportsS2 === true
+    dt.powerGuardDirections = modules[dt.value]?.powerGuardDirections ?? []
+  })
   return deviceTypes
 }
 annotateDeviceTypesWithCapabilities(DEVICE_TYPES, deviceModules)
@@ -219,6 +223,21 @@ module.exports = function (RED) {
     node.retryOnConnectionEnd = true
     node.presenceConnected = false
 
+    // PowerGuard gets the last output. Without it, or without wires on it, the flow never gets the
+    // limits, so PowerGuard must not see the device as controllable. A "Modified Nodes" deploy only
+    // rewires a node whose wires changed, so set the device up again when that output gains or
+    // loses them.
+    const powerGuardEnabled = deviceModules[config.device]?.powerGuardDirections?.some(direction => config[`powerguard_${direction}`])
+    const powerGuardOutput = Number(config.outputs) - 1
+    const hasPowerGuardOutput = powerGuardEnabled && Number(config.outputs) === editorOutputCount(config, deviceModules[config.device])
+    const powerGuardOutputWired = () => hasPowerGuardOutput && node.wires?.[powerGuardOutput]?.length > 0
+    const updateWires = node.updateWires
+    node.updateWires = function (wires) {
+      const wasWired = powerGuardOutputWired()
+      updateWires.call(node, wires)
+      if (powerGuardOutputWired() !== wasWired) node.bus?.connection.end()
+    }
+
     const { applyInput } = createDebouncedSetters(node, debounce, DEBOUNCE_DELAY_MS)
 
     function handleInput (msg, done) {
@@ -266,6 +285,14 @@ module.exports = function (RED) {
             ? `Invalid value types for: ${validation.invalidKeys.join(', ')}`
             : 'Invalid payload'
         })
+        done()
+        return
+      }
+
+      const refusedKeys = refusedPowerGuardInput(msg.payload, node.ifaceDesc?.properties ?? {})
+      if (refusedKeys.length > 0) {
+        node.warn(`Refused ${refusedKeys.join(', ')}: the flow can only write the PowerGuard paths of an enabled direction, Active as an integer and limits from -1.`)
+        node.status({ fill: 'yellow', shape: 'ring', text: 'Refused PowerGuard values' })
         done()
         return
       }
@@ -435,6 +462,7 @@ module.exports = function (RED) {
         }
         retrying = true
         new Promise(resolve => setTimeout(resolve, 1000)).then(() => {
+          if (node._closed) return
           debug('Retrying DBus connection...')
           instantiateDbus(self)
         }).finally(() => {
@@ -561,6 +589,17 @@ module.exports = function (RED) {
             text = result
           }
         }
+
+        const powerGuardUsable = powerGuardOutputWired()
+        const powerGuardPaths = powerGuardUsable
+          ? enablePowerGuardSupport({ config, directions: deviceModule.powerGuardDirections, ifaceDesc, iface })
+          : {}
+        if (powerGuardEnabled && !powerGuardUsable && !node.warnedNoPowerGuardOutput) {
+          node.warnedNoPowerGuardOutput = true
+          node.warn('PowerGuard is enabled, but the node has no PowerGuard output with wires, so PowerGuard cannot control it. Open the node, press Done and wire its last output.')
+        }
+        const sendPowerGuardState = (connected = node.presenceConnected) => node.send([...Array(powerGuardOutput).fill(null),
+          { topic: 'PowerGuard', connected, payload: powerGuardPayload(powerGuardPaths, iface) }])
 
         if (hasPersistedState(RED, self.id)) {
           debug(`Virtual device ${config.device} (${self.id}) has persisted state, loading it.`)
@@ -698,7 +737,9 @@ module.exports = function (RED) {
         // setPresence also stops waiting for a queued name before it releases it
         const goOfflineAtStart = () => {
           node.setPresence(false, () => {
-            if (node.presenceConnected) node.warn(`${text} could not start disconnected, it stays online`)
+            if (!node.presenceConnected) return
+            node.warn(`${text} could not start disconnected, it stays online`)
+            if (powerGuardUsable) sendPowerGuardState()
           })
         }
         node.cancelNameWait = requestServiceName(usedBus, serviceName, {
@@ -725,6 +766,7 @@ module.exports = function (RED) {
           onError: (err) => {
             node.warn(`Could not request service name "${serviceName}" for ${config.device}: ${err.message}`)
             node.status({ fill: 'red', shape: 'dot', text: err.message })
+            if (config.start_disconnected && powerGuardUsable) sendPowerGuardState()
           }
         })
 
@@ -772,6 +814,12 @@ module.exports = function (RED) {
               }])
             }
           }
+
+          // The flow applies the limits, so it gets every write, also of a value that did not change,
+          // and also the flow's own writes.
+          if (data.some(([path]) => path.startsWith('/PowerGuard/'))) {
+            sendPowerGuardState()
+          }
         }
 
         // Then we can add the required Victron interfaces, and receive some functions to use
@@ -798,9 +846,14 @@ module.exports = function (RED) {
 
         node.stopDeviceTimer = deviceModule?.startTimer?.({ node, instance: iface, config }) ?? null
 
-        node.setPresence = makeSetPresence(node, text, iface, deviceModule?.onPresenceChange)
-
-        flushPendingInputs(node, handleInput)
+        node.setPresence = makeSetPresence(node, text, iface, (instance, connected) => {
+          deviceModule?.onPresenceChange?.(instance, connected)
+          // Like a new setup, a device that goes offline or comes back has no limits
+          if (powerGuardUsable) {
+            clearPowerGuardLimits(powerGuardPaths, iface)
+            sendPowerGuardState(connected)
+          }
+        })
 
         node.removeSettings = removeSettings
 
@@ -810,6 +863,13 @@ module.exports = function (RED) {
           shape: 'dot',
           text: `${text} (${iface.DeviceInstance})`
         })
+
+        // PowerGuard paths are not persisted, so a new setup (also after a reconnect) starts without
+        // limits; a flow still applying the old ones would keep limiting the real device. Starting
+        // disconnected tells the flow once it is clear whether the device went offline.
+        if (powerGuardUsable && !config.start_disconnected) sendPowerGuardState()
+
+        flushPendingInputs(node, handleInput)
 
         nodeInstances.add(node)
 
@@ -879,7 +939,8 @@ module.exports = function (RED) {
 
       // Release the DBus service name before closing connection
       // This prevents the service from remaining registered after node deletion
-      if (node.serviceName && this.bus && this.bus.invoke) {
+      // An ended connection has lost its name already and would not answer
+      if (node.serviceName && this.bus && this.bus.invoke && node.connected !== false) {
         debug(`Releasing DBus service name: ${node.serviceName}`)
         this.bus.releaseName(node.serviceName, (err, result) => {
           if (err) {

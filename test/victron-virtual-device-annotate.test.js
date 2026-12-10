@@ -10,9 +10,15 @@ describe('annotateDeviceTypesWithCapabilities', () => {
     const result = annotateDeviceTypesWithCapabilities(deviceTypes, modules)
     expect(result).toBe(deviceTypes)
     expect(deviceTypes).toEqual([
-      { value: 'acload', label: 'AC Load', supportsS2: true },
-      { value: 'battery', label: 'Battery', supportsS2: false }
+      { value: 'acload', label: 'AC Load', supportsS2: true, powerGuardDirections: [] },
+      { value: 'battery', label: 'Battery', supportsS2: false, powerGuardDirections: [] }
     ])
+  })
+
+  test('sets the PowerGuard directions a module declares', () => {
+    const deviceTypes = [{ value: 'evcs' }, { value: 'unknown' }]
+    annotateDeviceTypesWithCapabilities(deviceTypes, { evcs: { powerGuardDirections: ['consumption'] } })
+    expect(deviceTypes.map(dt => dt.powerGuardDirections)).toEqual([['consumption'], []])
   })
 
   test('defaults supportsS2 to false when the module is missing or has a truthy-but-not-true value', () => {
@@ -20,8 +26,8 @@ describe('annotateDeviceTypesWithCapabilities', () => {
     const modules = { weird: { supportsS2: 'yes' } }
     annotateDeviceTypesWithCapabilities(deviceTypes, modules)
     expect(deviceTypes).toEqual([
-      { value: 'unknown', supportsS2: false },
-      { value: 'weird', supportsS2: false }
+      { value: 'unknown', supportsS2: false, powerGuardDirections: [] },
+      { value: 'weird', supportsS2: false, powerGuardDirections: [] }
     ])
   })
 })

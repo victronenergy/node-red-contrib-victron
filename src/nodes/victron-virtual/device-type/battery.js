@@ -77,4 +77,4 @@ function initialize (config, ifaceDesc, iface, node) {
   return `Virtual ${properties.Capacity.format(iface.Capacity)} battery`
 }
 
-module.exports = { properties, initialize, label: 'Battery' }
+module.exports = { properties, initialize, label: 'Battery', powerGuardDirections: ['consumption', 'production'] }

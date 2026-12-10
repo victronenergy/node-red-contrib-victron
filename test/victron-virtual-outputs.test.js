@@ -1,6 +1,6 @@
 // test/victron-virtual-outputs.test.js
 /* eslint-env jest */
-const { calculateOutputs, getOutputLabels } = require('./fixtures/victron-virtual-functions.cjs')
+const { calculateOutputs, getOutputLabels, determineOutputLabel, outputRoles, updateOutputs } = require('./fixtures/victron-virtual-functions.cjs')
 const { SWITCH_TYPE_MAP, SWITCH_OUTPUT_CONFIG } = require('../src/nodes/victron-virtual-constants')
 
 describe('calculateOutputs', () => {
@@ -237,6 +237,96 @@ describe('getOutputLabels', () => {
         const labels = getOutputLabels(context)
         expect(labels.length).toBe(outputs)
       })
+    })
+  })
+})
+
+describe('S2 and PowerGuard outputs', () => {
+  const capabilities = {
+    acload: { supportsS2: true, powerGuardDirections: [] },
+    evcs: { supportsS2: true, powerGuardDirections: ['consumption'] },
+    pvinverter: { supportsS2: false, powerGuardDirections: ['production'] },
+    battery: { supportsS2: false, powerGuardDirections: ['consumption', 'production'] }
+  }
+
+  test.each([
+    ['evcs', {}, ['Passthrough']],
+    ['evcs', { enable_s2support: true }, ['Passthrough', 'S2 communication']],
+    ['evcs', { powerguard_consumption: true }, ['Passthrough', 'PowerGuard']],
+    ['evcs', { enable_s2support: true, powerguard_consumption: true }, ['Passthrough', 'S2 communication', 'PowerGuard']],
+    ['evcs', { powerguard_production: true }, ['Passthrough']],
+    ['pvinverter', { powerguard_production: true }, ['Passthrough', 'PowerGuard']],
+    ['pvinverter', { powerguard_consumption: true }, ['Passthrough']],
+    ['battery', { powerguard_consumption: true, powerguard_production: true }, ['Passthrough', 'PowerGuard']],
+    ['acload', { enable_s2support: true, powerguard_consumption: true }, ['Passthrough', 'S2 communication']],
+    ['switch', { enable_s2support: true, powerguard_consumption: true }, ['Passthrough', 'State']]
+  ])('%s with %j has the outputs %j', (device, config, labels) => {
+    const node = { device, ...config }
+    expect(calculateOutputs(device, config, capabilities)).toBe(labels.length)
+    expect(labels.map((_, index) => determineOutputLabel(node, index, capabilities))).toEqual(labels)
+  })
+
+  describe('updateOutputs on Done', () => {
+    let input
+
+    beforeEach(() => {
+      input = { val: jest.fn() }
+      global.$ = jest.fn(() => input)
+    })
+
+    afterEach(() => { delete global.$ })
+
+    test.each([
+      ['unticking S2 moves PowerGuard up',
+        { device: 'evcs', enable_s2support: true, powerguard_consumption: true },
+        { enable_s2support: false },
+        { 0: 0, 1: -1, 2: 1 }],
+      ['ticking S2 moves PowerGuard down',
+        { device: 'evcs', powerguard_consumption: true },
+        { enable_s2support: true },
+        { 0: 0, 1: 2, s2: 1 }],
+      ['unticking PowerGuard removes the last output',
+        { device: 'evcs', enable_s2support: true, powerguard_consumption: true },
+        { powerguard_consumption: false },
+        { 0: 0, 1: 1, 2: -1 }],
+      ['a second direction keeps the one PowerGuard output',
+        { device: 'battery', powerguard_consumption: true },
+        { powerguard_production: true },
+        { 0: 0, 1: 1 }],
+      ['a node without the options stays as it is',
+        { device: 'evcs' },
+        {},
+        { 0: 0 }],
+      ['a switch type with fewer outputs removes the last one',
+        { device: 'switch', switch_1_type: SWITCH_TYPE_MAP.DIMMABLE },
+        { switch_1_type: SWITCH_TYPE_MAP.TEMPERATURE_SETPOINT },
+        { 0: 0, 1: 1, 2: -1 }],
+      ['a switch type with more outputs adds one',
+        { device: 'switch', switch_1_type: SWITCH_TYPE_MAP.TOGGLE },
+        { switch_1_type: SWITCH_TYPE_MAP.DIMMABLE },
+        { 0: 0, 1: 1, 'device-2': 2 }],
+      ['another device type keeps the output at its index',
+        { device: 'switch', switch_1_type: SWITCH_TYPE_MAP.TOGGLE },
+        { device: 'pulsemeter' },
+        { 0: 0, 1: 1 }, 2]
+    ])('%s', (_, saved, edits, map) => {
+      const context = { ...saved, ...edits }
+      updateOutputs(context, capabilities, outputRoles(saved, capabilities))
+      expect(global.$).toHaveBeenCalledWith('#node-input-outputs')
+      expect(JSON.parse(input.val.mock.calls[0][0])).toEqual(map)
+    })
+
+    // Node-RED compares the field with node.outputs to record the change for Deploy and Undo.
+    test('leaves node.outputs for Node-RED to set from the field', () => {
+      const context = { device: 'evcs', powerguard_consumption: true, outputs: 1 }
+      updateOutputs(context, capabilities, outputRoles(context, capabilities))
+      expect(context.outputs).toBe(1)
+    })
+
+    test('writes the output count while the dialog is open', () => {
+      const context = { device: 'evcs', enable_s2support: true, powerguard_consumption: true }
+      updateOutputs(context, capabilities)
+      expect(input.val).toHaveBeenCalledWith(3)
     })
   })
 })
