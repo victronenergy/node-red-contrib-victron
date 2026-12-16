@@ -3,6 +3,7 @@ const virtualInitFunction = require('../src/nodes/victron-virtual')
 
 function buildMockRED () {
   const mockRED = {
+    events: { on: jest.fn() },
     httpAdmin: { get: jest.fn() },
     nodes: { registerType: jest.fn() }
   }

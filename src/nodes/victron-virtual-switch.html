@@ -87,9 +87,9 @@
             this.device = 'switch';
             renderSwitchConfigRow(this);
 
+            // Cancel must leave the node as it was; Done saves the type
             $('#node-input-switch_1_type').on('change', (v) => {
-                this.switch_1_type = v.target.value;
-                updateOutputs(this);
+                updateOutputs({ ...this, switch_1_type: v.target.value });
             });
 
             updateOutputs(this);
@@ -192,6 +192,7 @@
             <label for="node-input-name"><i class="fa fa-tag"></i> Name</label>
             <input type="text" id="node-input-name" placeholder="Name">
         </div>
+        <input type="hidden" id="node-input-outputs">
 
         <div id="switch-config-container">
             <!-- Dynamic switch configuration will be added here -->

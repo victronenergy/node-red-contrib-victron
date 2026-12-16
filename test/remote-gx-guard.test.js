@@ -20,6 +20,7 @@ function buildMockRED ({ configNodes = { 'victron-client-id': {} } } = {}) {
   const subscribe = jest.fn()
   const publish = jest.fn()
   const mockRED = {
+    events: { on: jest.fn() },
     httpAdmin: { get: jest.fn() },
     settings: {},
     nodes: {

@@ -77,13 +77,12 @@ function getDeviceInstance (result) {
 
 /**
  * Sets up the pending-input queue and registers the node's 'input' event handler.
- * Messages received before setValuesLocally is available are queued and flushed
- * once the D-Bus interface is ready (call flushPendingInputs at that point).
+ * Messages are queued until flushPendingInputs runs, once the node is ready for them.
  */
 function registerInputHandler (node, debugInput, handleInput) {
   node.pendingCallsToSetValuesLocally = []
   node.on('input', function (msg, _send, done) {
-    if (!node.setValuesLocally) {
+    if (node.pendingCallsToSetValuesLocally) {
       node.pendingCallsToSetValuesLocally.push([msg, done])
       debugInput(`Node ${node.id} is not ready to handle input yet, queuing message. Pending calls: ${node.pendingCallsToSetValuesLocally.length}`)
       return
@@ -93,18 +92,19 @@ function registerInputHandler (node, debugInput, handleInput) {
 }
 
 /**
- * Drains the pending-input queue built by registerInputHandler.
- * Call this once setValuesLocally is available on the node.
+ * Handles the messages queued by registerInputHandler, and every later message at once.
+ * A new setup after a reconnect calls it again, with nothing queued.
  */
 function flushPendingInputs (node, handleInput) {
-  node.pendingCallsToSetValuesLocally.forEach(([msg, done]) => {
+  const pending = node.pendingCallsToSetValuesLocally ?? []
+  node.pendingCallsToSetValuesLocally = null
+  pending.forEach(([msg, done]) => {
     try {
       handleInput(msg, done)
     } catch (err) {
       node.error(`Failed to handle pending message: ${err.message}`, msg)
     }
   })
-  node.pendingCallsToSetValuesLocally = []
 }
 
 /**
