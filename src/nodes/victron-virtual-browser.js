@@ -16,6 +16,7 @@ import {
   updateBatteryVoltageVisibility,
   calculateOutputs,
   updateOutputs,
+  outputRoles,
   renderIndicatorDocBox,
   updateIndicatorLivePreview,
   renderShowInUICheckboxes,
@@ -26,6 +27,7 @@ import {
   createEditDraft,
   applyEditDraft,
   clearUnsupportedS2,
+  clearUnsupportedPowerGuard,
   clearStaleEvcsS2
 } from './victron-virtual-functions.js'
 import { initializeTooltips } from './victron-common.js'
@@ -56,6 +58,7 @@ window.__victron = {
   updateBatteryVoltageVisibility,
   calculateOutputs,
   updateOutputs,
+  outputRoles,
   renderIndicatorDocBox,
   updateIndicatorLivePreview,
   renderShowInUICheckboxes,
@@ -67,6 +70,7 @@ window.__victron = {
   createEditDraft,
   applyEditDraft,
   clearUnsupportedS2,
+  clearUnsupportedPowerGuard,
   clearStaleEvcsS2
 }
 

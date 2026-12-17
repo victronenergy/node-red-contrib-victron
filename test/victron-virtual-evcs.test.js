@@ -245,6 +245,16 @@ describe('evcs S2 support', () => {
     expect(ifaceDesc.__s2Handlers).toBeUndefined()
   })
 
+  // With PowerGuard its output is the second, which says nothing about S2.
+  test.each([
+    [{ enable_s2support: true, powerguard_consumption: true, outputs: 2 }, false],
+    [{ enable_s2support: true, powerguard_consumption: true, outputs: 3 }, true],
+    [{ enable_s2support: true, powerguard_production: true, outputs: 2 }, true]
+  ])('with %j S2 is chosen: %s', (config, chosen) => {
+    const { ifaceDesc } = initialize(config)
+    expect('S2/0/Rm' in ifaceDesc.properties).toBe(chosen)
+  })
+
   test('sends S2 on output 2 without charging control', () => {
     const { ifaceDesc, node } = initialize({ enable_s2support: true, outputs: 2 })
     ifaceDesc.__s2Handlers.KeepAlive('cem-1')

@@ -141,6 +141,86 @@ describe('makeSetPresence', () => {
     })
   })
 
+  // The flow can send connected false and true faster than D-Bus answers
+  describe('a request while a change is in progress', () => {
+    function capture (mock) {
+      const callbacks = []
+      mock.mockImplementation((...args) => callbacks.push(args.at(-1)))
+      return callbacks
+    }
+
+    test('goes back online when asked during going offline', () => {
+      const node = createMockNode(true)
+      const releases = capture(node.bus.releaseName)
+      node.bus.requestName.mockImplementation((_name, _flags, cb) => cb(null, 1))
+      const setPresence = makeSetPresence(node, text, iface)
+      const done = jest.fn()
+
+      setPresence(false, jest.fn())
+      setPresence(true, done)
+      expect(done).toHaveBeenCalled()
+      releases[0](null)
+
+      expect(node.bus.requestName).toHaveBeenCalledTimes(1)
+      expect(node.presenceConnected).toBe(true)
+    })
+
+    test('goes offline when asked during going online', () => {
+      const node = createMockNode(false)
+      const requests = capture(node.bus.requestName)
+      node.bus.releaseName.mockImplementation((_name, cb) => cb(null))
+      const setPresence = makeSetPresence(node, text, iface)
+
+      setPresence(true, jest.fn())
+      setPresence(false, jest.fn())
+      requests[0](null, 1)
+
+      expect(node.bus.releaseName).toHaveBeenCalledTimes(1)
+      expect(node.presenceConnected).toBe(false)
+    })
+
+    test('does nothing more when the last request matches the change', () => {
+      const node = createMockNode(true)
+      const releases = capture(node.bus.releaseName)
+      const setPresence = makeSetPresence(node, text, iface)
+
+      setPresence(false, jest.fn())
+      setPresence(true, jest.fn())
+      setPresence(false, jest.fn())
+      releases[0](null)
+
+      expect(node.bus.releaseName).toHaveBeenCalledTimes(1)
+      expect(node.bus.requestName).not.toHaveBeenCalled()
+      expect(node.presenceConnected).toBe(false)
+    })
+
+    test('does not try again when a change fails', () => {
+      const node = createMockNode(true)
+      node.bus.releaseName.mockImplementation((_name, cb) => cb(new Error('bus error')))
+
+      makeSetPresence(node, text, iface)(false, jest.fn())
+
+      expect(node.bus.releaseName).toHaveBeenCalledTimes(1)
+      expect(node.presenceConnected).toBe(true)
+    })
+
+    // A closed node's name request would hold the name the next deploy's node needs
+    test('does nothing more when the node closed before D-Bus answered', () => {
+      const node = createMockNode(true)
+      const releases = capture(node.bus.releaseName)
+      const onPresenceChange = jest.fn()
+      const setPresence = makeSetPresence(node, text, iface, onPresenceChange)
+
+      setPresence(false, jest.fn())
+      setPresence(true, jest.fn())
+      node._closed = true
+      releases[0](null)
+
+      expect(node.bus.requestName).not.toHaveBeenCalled()
+      expect(onPresenceChange).not.toHaveBeenCalled()
+    })
+  })
+
   describe('device presence hook', () => {
     test.each([
       ['going offline', true, false, (bus) => bus.releaseName.mockImplementation((_name, cb) => cb(null))],

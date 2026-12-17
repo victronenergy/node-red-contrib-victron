@@ -12,7 +12,8 @@ const {
 const { validateVirtualDevicePayload, validateLightControls, debounce, refuseRemoteClient } = require('../../services/utils')
 const { handleSwitchOutputs } = require('../../services/virtual-switch')
 const { filterInactiveVirtualDevices, getDeployedDbusIds } = require('../../services/virtual-device-cleanup')
-const { makeSetPresence } = require('./helpers')
+const { makeSetPresence, editorOutputCount } = require('./helpers')
+const { enablePowerGuardSupport, powerGuardPayload, refusedPowerGuardInput } = require('./powerguard-support')
 const { sanitizeIdForDbus, registerInputHandler, flushPendingInputs, createDebouncedSetters, getPersistedChangedProps, requestServiceName, WAITING_FOR_NAME_STATUS, waitingForNameWarning } = require('../victron-virtual-dbus-helpers')
 
 const acloadModule = require('./device-type/acload')
@@ -115,7 +116,10 @@ DEVICE_TYPES.sort((a, b) => a.label.localeCompare(b.label))
 // Annotates DEVICE_TYPES with capability flags declared by each module (e.g. supportsS2), so the
 // editor can generalize S2-support UI/output wiring without hardcoding device names.
 function annotateDeviceTypesWithCapabilities (deviceTypes, modules) {
-  deviceTypes.forEach(dt => { dt.supportsS2 = modules[dt.value]?.supportsS2 === true })
+  deviceTypes.forEach(dt => {
+    dt.supportsS2 = modules[dt.value]?.supportsS2 === true
+    dt.powerGuardDirections = modules[dt.value]?.powerGuardDirections ?? []
+  })
   return deviceTypes
 }
 annotateDeviceTypesWithCapabilities(DEVICE_TYPES, deviceModules)
@@ -196,6 +200,10 @@ module.exports = function (RED) {
   let hasRunOnce = false
   let globalTimeoutHandle = null
   const nodeInstances = new Set()
+  // PowerGuard writes the limits only when they change. A node on the PowerGuard output that a
+  // deploy restarted, also one behind a junction or link node, would wait minutes for them, so send
+  // the state after every deploy. A node that the deploy set up sends it itself.
+  RED.events.on('flows:started', () => nodeInstances.forEach(node => node.sendPowerGuardState?.()))
 
   function VictronVirtualNode (config) {
     RED.nodes.createNode(this, config)
@@ -219,9 +227,40 @@ module.exports = function (RED) {
     node.retryOnConnectionEnd = true
     node.presenceConnected = false
 
+    // For a reconnect or a rewire. Inputs wait for the new setup. The old setup, even one still
+    // running, must not touch the node.
+    function replaceSetup () {
+      node._setupGeneration = (node._setupGeneration || 0) + 1
+      node.cancelNameWait?.()
+      node.setupError = null
+      node.sendPowerGuardState = null
+      node.pendingCallsToSetValuesLocally ??= []
+    }
+
+    // PowerGuard gets the last output. Without it, or without wires on it, the flow never gets the
+    // limits, so PowerGuard must not see the device as controllable. A "Modified Nodes" deploy only
+    // rewires a node whose wires changed, so set the device up again when that output gains or
+    // loses them.
+    const powerGuardEnabled = deviceModules[config.device]?.powerGuardDirections?.some(direction => config[`powerguard_${direction}`])
+    const powerGuardOutput = Number(config.outputs) - 1
+    const hasPowerGuardOutput = powerGuardEnabled && Number(config.outputs) === editorOutputCount(config, deviceModules[config.device])
+    const powerGuardOutputWired = () => hasPowerGuardOutput && node.wires?.[powerGuardOutput]?.length > 0
+    const updateWires = node.updateWires
+    node.updateWires = function (wires) {
+      const wasWired = powerGuardOutputWired()
+      updateWires.call(node, wires)
+      if (powerGuardOutputWired() !== wasWired) {
+        // An ending connection does not answer, so close must not wait for it to release the name
+        node.connected = false
+        replaceSetup()
+        node.bus?.connection.end()
+      }
+    }
+
     const { applyInput } = createDebouncedSetters(node, debounce, DEBOUNCE_DELAY_MS)
 
     function handleInput (msg, done) {
+      if (node.setupError) return done(node.setupError)
       // S2 signal messages are internal control - never pass through to any output
       if (msg.payload && msg.payload.s2Signal !== undefined) {
         // Fall through to s2Signal handler below
@@ -266,6 +305,14 @@ module.exports = function (RED) {
             ? `Invalid value types for: ${validation.invalidKeys.join(', ')}`
             : 'Invalid payload'
         })
+        done()
+        return
+      }
+
+      const refusedKeys = refusedPowerGuardInput(msg.payload, node.ifaceDesc?.properties ?? {})
+      if (refusedKeys.length > 0) {
+        node.warn(`Refused ${refusedKeys.join(', ')}: the flow can only write the PowerGuard paths of an enabled direction, Active as an integer and limits from -1.`)
+        node.status({ fill: 'yellow', shape: 'ring', text: 'Refused PowerGuard values' })
         done()
         return
       }
@@ -434,7 +481,9 @@ module.exports = function (RED) {
           return
         }
         retrying = true
+        replaceSetup()
         new Promise(resolve => setTimeout(resolve, 1000)).then(() => {
+          if (node._closed) return
           debug('Retrying DBus connection...')
           instantiateDbus(self)
         }).finally(() => {
@@ -518,12 +567,11 @@ module.exports = function (RED) {
         }
       }
 
-      async function proceed (usedBus) {
-        // A reconnect starts a new setup while an older one can still be waiting; only the newest
-        // may take over the node
-        const setupGeneration = node._setupGeneration = (node._setupGeneration || 0) + 1
-        const isReplaced = () => node._closed || setupGeneration !== node._setupGeneration
+      // An older setup can still be waiting; it must see that it was replaced
+      const setupGeneration = node._setupGeneration
+      const isReplaced = () => node._closed || setupGeneration !== node._setupGeneration
 
+      async function proceed (usedBus) {
         // A reconnect replaces the interface, so stop the old timer before the first
         // await: setup can fail or the node can close while it waits
         stopDeviceTimer()
@@ -562,6 +610,25 @@ module.exports = function (RED) {
           }
         }
 
+        const powerGuardUsable = powerGuardOutputWired()
+        const powerGuardPaths = powerGuardUsable
+          ? enablePowerGuardSupport({ config, directions: deviceModule.powerGuardDirections, ifaceDesc, iface, previousIface: node.iface })
+          : {}
+        if (powerGuardEnabled && !powerGuardUsable && !node.warnedNoPowerGuardOutput) {
+          node.warn('PowerGuard is enabled, but the node has no PowerGuard output with wires, so PowerGuard cannot control it. Open the node, press Done and wire its last output.')
+        }
+        node.warnedNoPowerGuardOutput = powerGuardEnabled && !powerGuardUsable
+        const sendPowerGuardState = (connected = node.presenceConnected) => {
+          // A write can still reach the interface of a setup that a reconnect or rewire replaced.
+          // The new setup takes over its limits and tells the flow.
+          if (isReplaced()) return
+          // From the first message on, so a deploy cannot tell the flow that a start_disconnected
+          // device is online before it went offline
+          node.sendPowerGuardState = sendPowerGuardState
+          node.send([...Array(powerGuardOutput).fill(null),
+            { topic: 'PowerGuard', connected, payload: powerGuardPayload(powerGuardPaths, iface) }])
+        }
+
         if (hasPersistedState(RED, self.id)) {
           debug(`Virtual device ${config.device} (${self.id}) has persisted state, loading it.`)
           await loadPersistedState(RED, self.id, iface, ifaceDesc)
@@ -571,29 +638,13 @@ module.exports = function (RED) {
         }
 
         // First we use addSettings to claim a deviceInstance
-        let settingsResult = null
-        try {
-          // First we use addSettings to claim a deviceInstance
-          settingsResult = await callAddSettingsWithRetry(usedBus, [
-            {
-              path: `/Settings/Devices/virtual_${dbusId}/ClassAndVrmInstance`,
-              default: `${dbusServiceType}:100`,
-              type: 's'
-            }
-          ])
-        } catch (error) {
-          console.error('Error in virtual device setup:', error)
-          if (isReplaced()) return
-
-          node.status({
-            color: 'red',
-            shape: 'dot',
-            text: `Setup failed: ${error.message || 'Unknown error'}`
-          })
-
-          node.error('Virtual device setup failed', error)
-          return
-        }
+        const settingsResult = await callAddSettingsWithRetry(usedBus, [
+          {
+            path: `/Settings/Devices/virtual_${dbusId}/ClassAndVrmInstance`,
+            default: `${dbusServiceType}:100`,
+            type: 's'
+          }
+        ])
 
         // It looks like there are a few possibilities here:
         // 1. We claimed this deviceInstance before, and we get the same one
@@ -695,10 +746,21 @@ module.exports = function (RED) {
 
         // Set now so close releases the name, or leaves the queue for it
         node.serviceName = serviceName
+        // A release in flight can still answer after a rewire replaced this setup
+        const onPresenceChange = (instance, connected) => {
+          if (isReplaced()) return
+          deviceModule?.onPresenceChange?.(instance, connected)
+          if (powerGuardUsable) sendPowerGuardState(connected)
+        }
         // setPresence also stops waiting for a queued name before it releases it
         const goOfflineAtStart = () => {
           node.setPresence(false, () => {
-            if (node.presenceConnected) node.warn(`${text} could not start disconnected, it stays online`)
+            if (isReplaced()) return
+            if (node.presenceConnected) {
+              node.warn(`${text} could not start disconnected, it stays online`)
+              if (powerGuardUsable) sendPowerGuardState()
+            }
+            flushPendingInputs(node, handleInput)
           })
         }
         node.cancelNameWait = requestServiceName(usedBus, serviceName, {
@@ -725,6 +787,12 @@ module.exports = function (RED) {
           onError: (err) => {
             node.warn(`Could not request service name "${serviceName}" for ${config.device}: ${err.message}`)
             node.status({ fill: 'red', shape: 'dot', text: err.message })
+            if (config.start_disconnected) {
+              // Never on the bus, as asked: offline, so msg.connected true requests the name again
+              node.presenceConnected = false
+              onPresenceChange(iface, false)
+              flushPendingInputs(node, handleInput)
+            }
           }
         })
 
@@ -772,6 +840,13 @@ module.exports = function (RED) {
               }])
             }
           }
+
+          // The flow applies the limits, so it gets every write, also of a value that did not change,
+          // and also the flow's own writes. During setup it waits: the setup sends the state once it
+          // knows whether a start_disconnected device went offline.
+          if (!node.pendingCallsToSetValuesLocally && data.some(([path]) => path.startsWith('/PowerGuard/'))) {
+            sendPowerGuardState()
+          }
         }
 
         // Then we can add the required Victron interfaces, and receive some functions to use
@@ -798,9 +873,7 @@ module.exports = function (RED) {
 
         node.stopDeviceTimer = deviceModule?.startTimer?.({ node, instance: iface, config }) ?? null
 
-        node.setPresence = makeSetPresence(node, text, iface, deviceModule?.onPresenceChange)
-
-        flushPendingInputs(node, handleInput)
+        node.setPresence = makeSetPresence(node, text, iface, onPresenceChange, isReplaced)
 
         node.removeSettings = removeSettings
 
@@ -810,6 +883,13 @@ module.exports = function (RED) {
           shape: 'dot',
           text: `${text} (${iface.DeviceInstance})`
         })
+
+        // Tell the flow the limits of the new setup. Starting disconnected does so, and applies the
+        // inputs that arrived during setup, once it is clear whether the device went offline.
+        if (!config.start_disconnected) {
+          if (powerGuardUsable) sendPowerGuardState()
+          flushPendingInputs(node, handleInput)
+        }
 
         nodeInstances.add(node)
 
@@ -866,7 +946,21 @@ module.exports = function (RED) {
           }, 10000)
         }
       }
-      proceed(self.bus)
+      proceed(self.bus).catch(error => {
+        console.error('Error in virtual device setup:', error)
+        if (isReplaced()) return
+
+        node.status({
+          color: 'red',
+          shape: 'dot',
+          text: `Setup failed: ${error.message || 'Unknown error'}`
+        })
+
+        node.error('Virtual device setup failed', error)
+        // No retry follows, and the device of an earlier setup went with its connection
+        node.setupError = error
+        flushPendingInputs(node, handleInput)
+      })
     }
 
     instantiateDbus(this)
@@ -876,10 +970,14 @@ module.exports = function (RED) {
       node._closed = true
       if (node.cancelNameWait) node.cancelNameWait()
       stopDeviceTimer()
+      // No setup comes for the inputs still queued
+      node.pendingCallsToSetValuesLocally?.forEach(([, done]) => done())
+      node.pendingCallsToSetValuesLocally = null
 
       // Release the DBus service name before closing connection
       // This prevents the service from remaining registered after node deletion
-      if (node.serviceName && this.bus && this.bus.invoke) {
+      // An ended connection has lost its name already and would not answer
+      if (node.serviceName && this.bus && this.bus.invoke && node.connected !== false) {
         debug(`Releasing DBus service name: ${node.serviceName}`)
         this.bus.releaseName(node.serviceName, (err, result) => {
           if (err) {
