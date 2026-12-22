@@ -1,6 +1,7 @@
 jest.mock('../src/services/victron-client.js', () => {
   return jest.fn().mockImplementation(() => ({
     connect: jest.fn(),
+    subscribe: jest.fn(),
     onStatusUpdate: () => {},
     system: { cache: {} }
   }))
@@ -17,6 +18,7 @@ function buildMockRED ({ runtimeLike = false } = {}) {
   const mockRED = {
     httpAdmin: { get: jest.fn() },
     auth: { needsPermission: jest.fn() },
+    comms: { publish: jest.fn() },
     nodes: {
       registerType: (type, fn) => { registeredTypes[type] = fn },
       createNode: runtimeLike
@@ -102,5 +104,20 @@ describe('config-client remote GX guard', () => {
 
     expect(VictronClient).toHaveBeenCalledTimes(1)
     expect(VictronClient.mock.calls[0][1]).toEqual({ enablePolling: false })
+  })
+})
+
+describe('config-client system name', () => {
+  it.each(['Holiday home', ''])('publishes the GX system name %p to the editor, retained', (name) => {
+    const { ConfigVictronClient, mockRED } = buildMockRED()
+    const configNode = new ConfigVictronClient({ id: 'victron-client-id' })
+    new ConfigVictronClient({ id: 'victron-client-id' }) // eslint-disable-line no-new -- a redeploy
+
+    expect(configNode.client.subscribe).toHaveBeenCalledTimes(1)
+    const [service, path, onChange] = configNode.client.subscribe.mock.calls[0]
+    expect([service, path]).toEqual(['com.victronenergy.settings', '/Settings/SystemSetup/SystemName'])
+
+    onChange({ value: name })
+    expect(mockRED.comms.publish).toHaveBeenCalledWith('victron/system-name', { name }, true)
   })
 })

@@ -2,6 +2,13 @@
 .red-ui-help dl.message-properties>dt {
     white-space: normal;
 }
+#victron-system-name {
+    margin-left: 8px;
+    flex: 1; /* take only the room the Node-RED title leaves */
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
 </style>
 
 <script type="text/x-red" data-template-name="victron-client">
@@ -98,6 +105,22 @@ Questions can also be asked within the Node-RED space on the Victron Energy comm
             RED.nodes.dirty(true);
         }
     });
+
+    (function () {
+        const label = $('<span id="victron-system-name"></span>').appendTo('#red-ui-header-logo');
+        let prefix = '';
+        // Node-RED rewrites the title on every flow tab switch, so put the prefix back each time.
+        new MutationObserver(function () {
+            if (!document.title.startsWith(prefix)) document.title = prefix + document.title;
+        }).observe(document.querySelector('title'), { childList: true });
+
+        RED.comms.subscribe('victron/system-name', function (topic, { name }) {
+            label.text(name);
+            const nodeRedTitle = document.title.slice(prefix.length);
+            prefix = name ? name + ' - ' : '';
+            document.title = prefix + nodeRedTitle;
+        });
+    })();
 </script>
 
 <script type="text/x-red" data-help-name="victron-input-custom">
