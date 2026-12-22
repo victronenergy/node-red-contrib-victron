@@ -22,7 +22,11 @@ import {
   getShowUIValue,
   getVirtualNodeLabel,
   determineOutputLabel,
-  fetchDeviceCapabilities
+  fetchDeviceCapabilities,
+  createEditDraft,
+  applyEditDraft,
+  clearUnsupportedS2,
+  clearStaleEvcsS2
 } from './victron-virtual-functions.js'
 import { initializeTooltips } from './victron-common.js'
 
@@ -59,7 +63,11 @@ window.__victron = {
   initializeTooltips,
   getVirtualNodeLabel,
   determineOutputLabel: (node, index) => determineOutputLabel(node, index, canvasDeviceCapabilities),
-  fetchDeviceCapabilities
+  fetchDeviceCapabilities,
+  createEditDraft,
+  applyEditDraft,
+  clearUnsupportedS2,
+  clearStaleEvcsS2
 }
 
 // Warm canvasDeviceCapabilities as soon as this script loads rather than waiting for

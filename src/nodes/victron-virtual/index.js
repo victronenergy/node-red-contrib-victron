@@ -9,11 +9,11 @@ const debugConnection = require('debug')('victron-virtual:connection')
 const {
   DEBOUNCE_DELAY_MS
 } = require('../victron-virtual-constants')
-const { validateVirtualDevicePayload, validateLightControls, debounce } = require('../../services/utils')
+const { validateVirtualDevicePayload, validateLightControls, debounce, refuseRemoteClient } = require('../../services/utils')
 const { handleSwitchOutputs } = require('../../services/virtual-switch')
 const { filterInactiveVirtualDevices, getDeployedDbusIds } = require('../../services/virtual-device-cleanup')
 const { makeSetPresence } = require('./helpers')
-const { sanitizeIdForDbus, registerInputHandler, flushPendingInputs, createDebouncedSetters } = require('../victron-virtual-dbus-helpers')
+const { sanitizeIdForDbus, registerInputHandler, flushPendingInputs, createDebouncedSetters, getPersistedChangedProps, requestServiceName, WAITING_FOR_NAME_STATUS, waitingForNameWarning } = require('../victron-virtual-dbus-helpers')
 
 const acloadModule = require('./device-type/acload')
 const batteryModule = require('./device-type/battery')
@@ -200,8 +200,14 @@ module.exports = function (RED) {
   function VictronVirtualNode (config) {
     RED.nodes.createNode(this, config)
     const node = this
+    if (refuseRemoteClient(RED, node, config)) return
 
     node.lastSentValues = {}
+
+    function stopDeviceTimer () {
+      node.stopDeviceTimer?.()
+      node.stopDeviceTimer = null
+    }
 
     const address = process.env.NODE_RED_DBUS_ADDRESS
       ? process.env.NODE_RED_DBUS_ADDRESS.split(':')
@@ -213,7 +219,7 @@ module.exports = function (RED) {
     node.retryOnConnectionEnd = true
     node.presenceConnected = false
 
-    const { shouldApplyImmediately, getDebouncedSetter } = createDebouncedSetters(node, debounce, DEBOUNCE_DELAY_MS)
+    const { applyInput } = createDebouncedSetters(node, debounce, DEBOUNCE_DELAY_MS)
 
     function handleInput (msg, done) {
       // S2 signal messages are internal control - never pass through to any output
@@ -343,27 +349,7 @@ module.exports = function (RED) {
       try {
         debugInput(`Setting values locally for node ${node.id}:`, msg.payload)
 
-        const immediatePayload = {}
-        const debouncedPayload = {}
-
-        for (const [key, value] of Object.entries(msg.payload)) {
-          if (shouldApplyImmediately(key)) {
-            immediatePayload[key] = value
-          } else {
-            debouncedPayload[key] = value
-          }
-        }
-
-        if (Object.keys(immediatePayload).length > 0) {
-          node.setValuesLocally(immediatePayload)
-          debugInput(`Applied ${Object.keys(immediatePayload).length} immediate properties`)
-        }
-
-        for (const [key, value] of Object.entries(debouncedPayload)) {
-          const setter = getDebouncedSetter(key)
-          setter(value)
-          debugInput(`Debouncing ${key} for ${DEBOUNCE_DELAY_MS}ms`)
-        }
+        applyInput(msg.payload)
 
         const pathCount = Object.keys(msg.payload).length
         const pathWord = pathCount === 1 ? 'path' : 'paths'
@@ -463,6 +449,7 @@ module.exports = function (RED) {
 
       self.bus.connection.on('end', () => {
         self.connected = false
+        stopDeviceTimer()
         node.status({
           color: 'red',
           shape: 'dot',
@@ -479,6 +466,7 @@ module.exports = function (RED) {
       self.bus.connection.on('error', (err) => {
         console.error(`DBus error: ${err}`)
         debugConnection('DBus connection error:', err)
+        stopDeviceTimer()
         node.status({
           color: 'red',
           shape: 'dot',
@@ -531,6 +519,17 @@ module.exports = function (RED) {
       }
 
       async function proceed (usedBus) {
+        // A reconnect starts a new setup while an older one can still be waiting; only the newest
+        // may take over the node
+        const setupGeneration = node._setupGeneration = (node._setupGeneration || 0) + 1
+        const isReplaced = () => node._closed || setupGeneration !== node._setupGeneration
+
+        // A reconnect replaces the interface, so stop the old timer before the first
+        // await: setup can fail or the node can close while it waits
+        stopDeviceTimer()
+        // The new interface loads the persisted state: write the old one's throttled changes first
+        if (node.iface && node.ifaceDesc) flushPersistedState(RED, node.id, node.iface, node.ifaceDesc)
+
         // First, we need to create our interface description (here we will only expose method calls)
         const ifaceDesc = {
           name: interfaceName,
@@ -584,6 +583,7 @@ module.exports = function (RED) {
           ])
         } catch (error) {
           console.error('Error in virtual device setup:', error)
+          if (isReplaced()) return
 
           node.status({
             color: 'red',
@@ -682,54 +682,49 @@ module.exports = function (RED) {
           return // Exit early if we couldn't get a valid device instance
         }
 
+        if (isReplaced()) {
+          debugConnection('Dropping a setup that a reconnect or close replaced')
+          return
+        }
+
         node.iface = iface
         node.ifaceDesc = ifaceDesc
 
         // Now we need to actually export our interface on our object
         usedBus.exportInterface(iface, objectPath, ifaceDesc)
 
-        usedBus.requestName(serviceName, 0x4, (err, retCode) => {
-          // If there was an error, warn user and fail
-          if (err) {
-            node.warn(
-              `Could not request service name ${serviceName}, the error was: ${err}.`
-            )
-            node.status({
-              color: 'red',
-              shape: 'dot',
-              text: `${err}`
-            })
-            return
-          }
-
-          // Return code 0x1 means we successfully had the name
-          // Return code 0x3 means it already exists (which should be fine)
-          if (retCode === 1 || retCode === 3) {
-            debug(`Successfully requested service name "${serviceName}" (${retCode})`)
-            // Store serviceName on node for cleanup during close
-            if (retCode === 3) {
-              console.warn(`Service name "${serviceName}" for ${config.device} already exists on the bus, this may result in undesired behavior.`)
-              node.warn(`Service name "${serviceName}" for ${config.device} already exists on the bus, this may result in undesired behavior.`)
-            }
-            node.serviceName = serviceName
+        // Set now so close releases the name, or leaves the queue for it
+        node.serviceName = serviceName
+        // setPresence also stops waiting for a queued name before it releases it
+        const goOfflineAtStart = () => {
+          node.setPresence(false, () => {
+            if (node.presenceConnected) node.warn(`${text} could not start disconnected, it stays online`)
+          })
+        }
+        node.cancelNameWait = requestServiceName(usedBus, serviceName, {
+          onAcquired: () => {
+            debug(`Acquired service name "${serviceName}"`)
             if (config.start_disconnected) {
-              node.bus.releaseName(node.serviceName, () => {
-                node.presenceConnected = false
-                node.status({ fill: 'grey', shape: 'ring', text: `${text} (${iface.DeviceInstance}) — offline` })
-              })
+              goOfflineAtStart()
+              return
             }
-          } else {
-            /* Other return codes means various errors, check here
-            (https://dbus.freedesktop.org/doc/api/html/group__DBusShared.html#ga37a9bc7c6eb11d212bf8d5e5ff3b50f9) for more
-            information */
-            node.warn(
-              `Failed to request service name "${serviceName} for ${config.device}". Check what return code "${retCode}" means.`
-            )
-            node.status({
-              color: 'red',
-              shape: 'dot',
-              text: `Dbus errorcode ${retCode}`
-            })
+            if (node.waitingForName) {
+              node.waitingForName = false
+              node.status({ fill: 'green', shape: 'dot', text: `${text} (${iface.DeviceInstance})` })
+            }
+          },
+          onQueued: () => {
+            if (config.start_disconnected) {
+              goOfflineAtStart()
+              return
+            }
+            node.waitingForName = true
+            node.warn(waitingForNameWarning(serviceName))
+            node.status(WAITING_FOR_NAME_STATUS)
+          },
+          onError: (err) => {
+            node.warn(`Could not request service name "${serviceName}" for ${config.device}: ${err.message}`)
+            node.status({ fill: 'red', shape: 'dot', text: err.message })
           }
         })
 
@@ -747,23 +742,23 @@ module.exports = function (RED) {
           const propName = data[0][0].substring(1) // Remove the leading slash
           const propValue = data[0][1][0][1][1]
 
-          // check if we need to persist this property
-          if (ifaceDesc.properties[propName] && ifaceDesc.properties[propName].persist) {
-            savePersistedState(RED, self.id, iface, ifaceDesc, propName).catch(err => {
-              console.error(`Failed to persist state for ${propName}:`, err)
+          // check if we need to persist any of the changed properties
+          getPersistedChangedProps(data, ifaceDesc).forEach(persistedPropName => {
+            savePersistedState(RED, self.id, iface, ifaceDesc, persistedPropName).catch(err => {
+              console.error(`Failed to persist state for ${persistedPropName}:`, err)
             })
-          }
+          })
 
           // Legacy support: Handle outputs for existing Virtual Device (switch) nodes
           if (config.device === 'switch') {
             handleSwitchOutputs(config, node, propName, propValue)
           }
 
-          // S2 power measurement: when any tracked property changes, emit a snapshot of all tracked values
-          if (node._s2PowerMeasurementActive &&
-              ifaceDesc.__s2PowerMeasurementProps &&
-              ifaceDesc.__s2PowerMeasurementProps[propName] !== undefined &&
-              propValue !== null && propValue !== undefined) {
+          // S2 power measurement: when any tracked property changes, emit a snapshot of all tracked
+          // values. Check every item: calculated values (e.g. energy) can come before the power.
+          const measuredPropChanged = ifaceDesc.__s2PowerMeasurementProps && data.some(([path, fields]) =>
+            ifaceDesc.__s2PowerMeasurementProps[path.substring(1)] !== undefined && fields[0][1][1] != null)
+          if (node._s2PowerMeasurementActive && measuredPropChanged) {
             const values = Object.entries(ifaceDesc.__s2PowerMeasurementProps)
               .filter(([pName]) => iface[pName] !== null && iface[pName] !== undefined)
               .map(([pName, commodityQuantity]) => ({ commodity_quantity: commodityQuantity, value: iface[pName] }))
@@ -801,7 +796,9 @@ module.exports = function (RED) {
         node.setValuesLocally = setValuesLocally
         node.emitS2Signal = emitS2Signal
 
-        node.setPresence = makeSetPresence(node, text, iface)
+        node.stopDeviceTimer = deviceModule?.startTimer?.({ node, instance: iface, config }) ?? null
+
+        node.setPresence = makeSetPresence(node, text, iface, deviceModule?.onPresenceChange)
 
         flushPendingInputs(node, handleInput)
 
@@ -876,6 +873,9 @@ module.exports = function (RED) {
 
     node.on('close', function (done) {
       nodeInstances.delete(node)
+      node._closed = true
+      if (node.cancelNameWait) node.cancelNameWait()
+      stopDeviceTimer()
 
       // Release the DBus service name before closing connection
       // This prevents the service from remaining registered after node deletion

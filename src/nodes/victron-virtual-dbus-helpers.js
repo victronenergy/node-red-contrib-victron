@@ -110,14 +110,19 @@ function flushPendingInputs (node, handleInput) {
 /**
  * Creates per-key debounced setters that call node.setValuesLocally after a delay.
  * Keys that share a debounceGroup in the ifaceDesc are applied together in one call.
- * Also returns shouldApplyImmediately, which checks the ifaceDesc for the immediate flag.
+ * Also returns shouldApplyImmediately, which checks the ifaceDesc for the immediate flag, and
+ * applyInput, which applies a node input payload: immediate keys now, the rest debounced.
  */
 function createDebouncedSetters (node, debounce, delayMs) {
   const groupSetters = new Map()
 
   // Payload keys may carry a leading slash ('/Position/Latitude'), ifaceDesc keys do not
+  function normalize (key) {
+    return key.startsWith('/') ? key.substring(1) : key
+  }
+
   function propertyOf (key) {
-    return node.ifaceDesc?.properties?.[key.startsWith('/') ? key.substring(1) : key]
+    return node.ifaceDesc?.properties?.[normalize(key)]
   }
 
   function shouldApplyImmediately (key) {
@@ -125,21 +130,35 @@ function createDebouncedSetters (node, debounce, delayMs) {
   }
 
   // Values arriving within the delay are merged, so a group updated across several messages
-  // still lands on D-Bus as a single ItemsChanged signal.
+  // still lands on D-Bus as a single ItemsChanged signal. Updates that keep arriving within the
+  // delay are applied at least every maxWaitMs, so they can't postpone the group forever.
+  const maxWaitMs = 5 * delayMs
+
   function getDebouncedSetterForMultipleProps (group) {
     if (!groupSetters.has(group)) {
       let pending = {}
-      const flush = debounce(() => {
+      let maxWaitTimer = null
+      const apply = () => {
+        clearTimeout(maxWaitTimer)
+        maxWaitTimer = null
         const values = pending
+        if (Object.keys(values).length === 0) return
         pending = {}
         try {
           node.setValuesLocally(values)
         } catch (err) {
           node.error(`Failed to apply debounced value for ${Object.keys(values).join(', ')}: ${err.message}`)
         }
-      }, delayMs)
+      }
+      const flush = debounce(apply, delayMs)
       groupSetters.set(group, (values) => {
+        // A changed debounceBoundary value (e.g. an EV charger Status) is a transition: values
+        // from earlier messages go first, so they are not merged into it
+        const isTransition = Object.entries(values).some(([key, value]) =>
+          propertyOf(key)?.debounceBoundary && value !== (key in pending ? pending[key] : node.iface?.[normalize(key)]))
+        if (isTransition) apply()
         Object.assign(pending, values)
+        if (!maxWaitTimer) maxWaitTimer = setTimeout(apply, maxWaitMs)
         flush()
       })
     }
@@ -147,13 +166,130 @@ function createDebouncedSetters (node, debounce, delayMs) {
   }
 
   // A key without a debounceGroup is a group of its own
-  function getDebouncedSetter (key) {
+  function groupOf (key) {
     const group = propertyOf(key)?.debounceGroup
-    const setGroup = getDebouncedSetterForMultipleProps(group ? `group:${group}` : `key:${key}`)
+    return group ? `group:${group}` : `key:${key}`
+  }
+
+  function getDebouncedSetter (key) {
+    const setGroup = getDebouncedSetterForMultipleProps(groupOf(key))
     return (value) => setGroup({ [key]: value })
   }
 
-  return { shouldApplyImmediately, getDebouncedSetter }
+  // setValuesLocally rejects a whole call for one value that is not a number (e.g. "unavailable"
+  // or [230]), so such a value must not reach a group or immediate call together with valid ones
+  function isNotANumber (key, value) {
+    const property = propertyOf(key)
+    const type = property?.type ?? property
+    return ['d', 'i', 'u'].includes(type) && value !== null && (Array.isArray(value) ? value.length > 0 : isNaN(Number(value)))
+  }
+
+  // The keys of one group in a payload are handed over together, so a debounceBoundary key
+  // can't split them
+  function applyInput (payload) {
+    const immediate = {}
+    const groups = new Map()
+    for (const [key, value] of Object.entries(payload)) {
+      if (isNotANumber(key, value)) {
+        node.error(`Ignored ${key}: ${JSON.stringify(value)} is not a number`)
+      } else if (shouldApplyImmediately(key)) {
+        immediate[key] = value
+      } else {
+        const group = groupOf(key)
+        if (!groups.has(group)) groups.set(group, {})
+        groups.get(group)[key] = value
+      }
+    }
+    if (Object.keys(immediate).length > 0) node.setValuesLocally(immediate)
+    groups.forEach((values, group) => getDebouncedSetterForMultipleProps(group)(values))
+  }
+
+  return { shouldApplyImmediately, getDebouncedSetter, applyInput }
 }
 
-module.exports = { sanitizeIdForDbus, getTcpBusAddress, callAddSettingsWithRetry, getDeviceInstance, registerInputHandler, flushPendingInputs, createDebouncedSetters }
+/**
+ * Names of the persisted properties in an ItemsChanged payload. One signal can carry several
+ * changed properties (e.g. when onPropertiesChanged adds calculated values), so check them all.
+ */
+function getPersistedChangedProps (items, ifaceDesc) {
+  return items
+    .map(([path]) => path.substring(1))
+    .filter(propName => ifaceDesc.properties[propName]?.persist)
+}
+
+// org.freedesktop.DBus.RequestName flags: none, so the request queues behind the current owner
+const DBUS_NAME_FLAG_NO_FLAGS = 0x0
+
+// org.freedesktop.DBus.RequestName reply codes
+const NAME_REPLY_PRIMARY_OWNER = 1
+const NAME_REPLY_IN_QUEUE = 2
+const NAME_REPLY_ALREADY_OWNER = 4
+const DBUS_MESSAGE_TYPE_SIGNAL = 4
+
+/**
+ * Requests a well-known D-Bus service name, queueing behind any current owner.
+ *
+ * After an unclean restart, a stale connection (e.g. a half-open TCP socket the GX has not
+ * dropped yet) can still own the name. Requesting with DO_NOT_QUEUE then fails with EXISTS,
+ * and the device never appears once the stale owner goes away. With flags 0 the bus queues
+ * this connection and hands it the name (NameAcquired) as soon as the old owner is gone.
+ *
+ * @param {object} bus - dbus-native bus
+ * @param {string} serviceName - name to request
+ * @param {object} callbacks
+ * @param {Function} [callbacks.onAcquired] - this connection owns the name (now, or later after being queued)
+ * @param {Function} [callbacks.onQueued] - another connection owns the name; waiting for it
+ * @param {Function} [callbacks.onError] - called with an Error when the request failed
+ * @returns {Function} stopWaiting - stops waiting for a queued name (does not release it)
+ */
+function requestServiceName (bus, serviceName, { onAcquired = () => {}, onQueued = () => {}, onError = () => {} } = {}) {
+  let stopped = false
+  let listener = null
+
+  function stopWaiting () {
+    stopped = true
+    if (listener) {
+      bus.connection.removeListener('message', listener)
+      listener = null
+    }
+  }
+
+  bus.requestName(serviceName, DBUS_NAME_FLAG_NO_FLAGS, (err, retCode) => {
+    if (stopped) return
+    if (err) {
+      onError(err instanceof Error ? err : new Error(String(err)))
+      return
+    }
+    if (retCode === NAME_REPLY_PRIMARY_OWNER || retCode === NAME_REPLY_ALREADY_OWNER) {
+      onAcquired()
+      return
+    }
+    if (retCode === NAME_REPLY_IN_QUEUE) {
+      if (bus.connection && typeof bus.connection.on === 'function') {
+        listener = (msg) => {
+          if (msg && msg.type === DBUS_MESSAGE_TYPE_SIGNAL &&
+              msg.interface === 'org.freedesktop.DBus' && msg.member === 'NameAcquired' &&
+              Array.isArray(msg.body) && msg.body[0] === serviceName) {
+            stopWaiting()
+            onAcquired()
+          }
+        }
+        bus.connection.on('message', listener)
+      }
+      onQueued()
+      return
+    }
+    onError(new Error(`Dbus errorcode ${retCode}`))
+  })
+
+  return stopWaiting
+}
+
+const WAITING_FOR_NAME_STATUS = { fill: 'yellow', shape: 'ring', text: 'waiting for D-Bus name' }
+
+function waitingForNameWarning (serviceName) {
+  return `Service name "${serviceName}" is owned by another D-Bus connection. Waiting for it to be released; ` +
+    'if this does not clear, the same device may be running in another Node-RED instance.'
+}
+
+module.exports = { sanitizeIdForDbus, getTcpBusAddress, callAddSettingsWithRetry, getDeviceInstance, registerInputHandler, flushPendingInputs, createDebouncedSetters, getPersistedChangedProps, requestServiceName, WAITING_FOR_NAME_STATUS, waitingForNameWarning }

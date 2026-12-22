@@ -7,6 +7,12 @@
     },
     "charger": [
       {
+        "path": "/CustomName",
+        "type": "string",
+        "name": "Custom name",
+        "mode": "both"
+      },
+      {
         "path": "/Ac/In/CurrentLimit",
         "type": "float",
         "name": "AC Current limit (A)",
@@ -130,6 +136,12 @@
     },
     "acload": [
       {
+        "path": "/CustomName",
+        "type": "string",
+        "name": "Custom name",
+        "mode": "both"
+      },
+      {
         "path": "/Ac/Frequency",
         "type": "float",
         "name": "AC Frequency (Hz)"
@@ -203,6 +215,12 @@
       "output": " "
     },
     "acsystem": [
+      {
+        "path": "/CustomName",
+        "type": "string",
+        "name": "Custom name",
+        "mode": "both"
+      },
       {
         "path": "/Ac/In/{phase}/CurrentLimit",
         "type": "float",
@@ -358,6 +376,12 @@
       "output": " "
     },
     "alternator": [
+      {
+        "path": "/CustomName",
+        "type": "string",
+        "name": "Custom name",
+        "mode": "both"
+      },
       {
         "path": "/Alarms/HighStarterVoltage",
         "type": "enum",
@@ -556,6 +580,12 @@
       "output": " "
     },
     "battery": [
+      {
+        "path": "/CustomName",
+        "type": "string",
+        "name": "Custom name",
+        "mode": "both"
+      },
       {
         "path": "/Alarms/Alarm",
         "type": "enum",
@@ -1287,6 +1317,12 @@
     },
     "dcdc": [
       {
+        "path": "/CustomName",
+        "type": "string",
+        "name": "Custom name",
+        "mode": "both"
+      },
+      {
         "path": "/Dc/0/Current",
         "type": "float",
         "name": "/Dc/0/Current (A DC)"
@@ -1409,6 +1445,12 @@
     },
     "dcload": [
       {
+        "path": "/CustomName",
+        "type": "string",
+        "name": "Custom name",
+        "mode": "both"
+      },
+      {
         "path": "/Alarms/HighStarterVoltage",
         "type": "enum",
         "name": "High starter-voltage alarm",
@@ -1507,6 +1549,12 @@
     },
     "dcsource": [
       {
+        "path": "/CustomName",
+        "type": "string",
+        "name": "Custom name",
+        "mode": "both"
+      },
+      {
         "path": "/Alarms/HighStarterVoltage",
         "type": "enum",
         "name": "High starter-voltage alarm",
@@ -1604,6 +1652,12 @@
       "output": ""
     },
     "dcsystem": [
+      {
+        "path": "/CustomName",
+        "type": "string",
+        "name": "Custom name",
+        "mode": "both"
+      },
       {
         "path": "/Alarms/HighStarterVoltage",
         "type": "enum",
@@ -1791,10 +1845,24 @@
         "mode": "both"
       },
       {
-        "path": "/Settings/DynamicEss/BatteryDishargeLimit",
+        "path": "/Settings/DynamicEss/BatteryDischargeLimit",
         "type": "float",
         "name": "Battery discharge limit (kW)",
         "mode": "both"
+      },
+      {
+        "path": "/Settings/DynamicEss/FullChargeDuration",
+        "type": "integer",
+        "name": "Full charge duration (hours)",
+        "mode": "both",
+        "remarks": "<p>For battery balancing: set by VRM to say how long a full charge is held at 100%.</p>"
+      },
+      {
+        "path": "/Settings/DynamicEss/FullChargeInterval",
+        "type": "integer",
+        "name": "Full charge interval (days)",
+        "mode": "both",
+        "remarks": "<p>For battery balancing: set by VRM to say how often a full charge is done.</p>"
       },
       {
         "path": "/Settings/DynamicEss/GridExportLimit",
@@ -1897,6 +1965,12 @@
     },
     "pulsemeter": [
       {
+        "path": "/CustomName",
+        "type": "string",
+        "name": "Custom name",
+        "mode": "both"
+      },
+      {
         "path": "/Aggregate",
         "type": "float",
         "name": "Pulse meter aggregate"
@@ -1908,6 +1982,12 @@
       }
     ],
     "digitalinput": [
+      {
+        "path": "/CustomName",
+        "type": "string",
+        "name": "Custom name",
+        "mode": "both"
+      },
       {
         "path": "/Alarm",
         "type": "enum",
@@ -2327,7 +2407,7 @@
         "name": "Connected"
       },
       {
-        "path": "/LastUpdated/ChargingStarted",
+        "path": "/LastUpdated/Charging",
         "type": "integer",
         "name": "Last charging state update (Unix timestamp)"
       },
@@ -2337,9 +2417,9 @@
         "name": "Last EV contact (Unix timestamp)"
       },
       {
-        "path": "/LastUpdated/Position",
+        "path": "/LastUpdated/Location",
         "type": "integer",
-        "name": "Last position update (Unix timestamp)"
+        "name": "Last location update (Unix timestamp)"
       },
       {
         "path": "/LastUpdated/ProviderContact",
@@ -2361,6 +2441,12 @@
       "output": " "
     },
     "evcharger": [
+      {
+        "path": "/CustomName",
+        "type": "string",
+        "name": "Custom name",
+        "mode": "both"
+      },
       {
         "path": "/Ac/Energy/Forward",
         "type": "float",
@@ -2724,12 +2810,18 @@
         "name": "Run time since last test run (seconds)"
       },
       {
-        "path": "/TodayRunTime",
+        "path": "/TodayRuntime",
         "type": "float",
         "name": "Today's run time (seconds)"
       }
     ],
     "genset": [
+      {
+        "path": "/CustomName",
+        "type": "string",
+        "name": "Custom name",
+        "mode": "both"
+      },
       {
         "path": "/Ac/Frequency",
         "type": "float",
@@ -2800,7 +2892,7 @@
         "name": "Engine coolant temperature (°C)"
       },
       {
-        "path": "/Engine/ExaustTemperature",
+        "path": "/Engine/ExhaustTemperature",
         "type": "float",
         "name": "Engine exhaust temperature (°C)"
       },
@@ -2994,6 +3086,12 @@
     ],
     "dcgenset": [
       {
+        "path": "/CustomName",
+        "type": "string",
+        "name": "Custom name",
+        "mode": "both"
+      },
+      {
         "path": "/Dc/0/Current",
         "type": "float",
         "name": "DC current (DC A)"
@@ -3009,7 +3107,7 @@
         "name": "Engine coolant temperature (Degrees celsius)"
       },
       {
-        "path": "/Engine/ExaustTemperature",
+        "path": "/Engine/ExhaustTemperature",
         "type": "float",
         "name": "Engine exhaust temperature (Degrees celsius)"
       },
@@ -3270,6 +3368,12 @@
     },
     "grid": [
       {
+        "path": "/CustomName",
+        "type": "string",
+        "name": "Custom name",
+        "mode": "both"
+      },
+      {
         "path": "/Ac/Frequency",
         "type": "float",
         "name": "Frequency (Hz)"
@@ -3339,6 +3443,12 @@
       "output": " "
     },
     "inverter": [
+      {
+        "path": "/CustomName",
+        "type": "string",
+        "name": "Custom name",
+        "mode": "both"
+      },
       {
         "path": "/Ac/Out/L1/I",
         "type": "float",
@@ -3632,6 +3742,12 @@
     ],
     "heatpump": [
       {
+        "path": "/CustomName",
+        "type": "string",
+        "name": "Custom name",
+        "mode": "both"
+      },
+      {
         "path": "/SwitchableOutput/{type}/State",
         "type": "enum",
         "enum": {
@@ -3651,6 +3767,12 @@
       "output": ""
     },
     "meteo": [
+      {
+        "path": "/CustomName",
+        "type": "string",
+        "name": "Custom name",
+        "mode": "both"
+      },
       {
         "path": "/BatteryVoltage",
         "type": "float",
@@ -3751,6 +3873,12 @@
       "output": " "
     },
     "multi": [
+      {
+        "path": "/CustomName",
+        "type": "string",
+        "name": "Custom name",
+        "mode": "both"
+      },
       {
         "path": "/Ac/ActiveIn/ActiveInput",
         "type": "enum",
@@ -4072,6 +4200,12 @@
     },
     "pulsemeter": [
       {
+        "path": "/CustomName",
+        "type": "string",
+        "name": "Custom name",
+        "mode": "both"
+      },
+      {
         "path": "/Count",
         "type": "float",
         "name": "Count (number of pulses on meter)"
@@ -4145,6 +4279,12 @@
       "output": " "
     },
     "pvinverter": [
+      {
+        "path": "/CustomName",
+        "type": "string",
+        "name": "Custom name",
+        "mode": "both"
+      },
       {
         "path": "/Ac/Energy/Forward",
         "type": "float",
@@ -4493,6 +4633,12 @@
     },
     "solarcharger": [
       {
+        "path": "/CustomName",
+        "type": "string",
+        "name": "Custom name",
+        "mode": "both"
+      },
+      {
         "path": "/Alarms/Alarm",
         "type": "enum",
         "name": "Alarm",
@@ -4639,6 +4785,11 @@
           "0": "Off",
           "1": "On"
         }
+      },
+      {
+        "path": "/Load/I",
+        "type": "float",
+        "name": "Load current (A)"
       },
       {
         "path": "/Mode",
@@ -5073,6 +5224,12 @@
     },
     "tank": [
       {
+        "path": "/CustomName",
+        "type": "string",
+        "name": "Custom name",
+        "mode": "both"
+      },
+      {
         "path": "/Capacity",
         "type": "float",
         "name": "Tank capacity (m3)",
@@ -5135,6 +5292,12 @@
       "output": ""
     },
     "temperature": [
+      {
+        "path": "/CustomName",
+        "type": "string",
+        "name": "Custom name",
+        "mode": "both"
+      },
       {
         "path": "/AccelX",
         "type": "float",
@@ -5265,6 +5428,12 @@
     },
     "vebus": [
       {
+        "path": "/CustomName",
+        "type": "string",
+        "name": "Custom name",
+        "mode": "both"
+      },
+      {
         "path": "/Ac/ActiveIn/ActiveInput",
         "type": "enum",
         "name": "Active input",
@@ -5349,6 +5518,16 @@
         "path": "/Ac/Out/{phase}/V",
         "type": "float",
         "name": "Output voltage phase {phase} (VAC)"
+      },
+      {
+        "path": "/Ac/Out/NominalInverterPower",
+        "type": "integer",
+        "name": "Nominal inverter power (W)"
+      },
+      {
+        "path": "/Ac/Out/{phase}/NominalInverterPower",
+        "type": "integer",
+        "name": "Nominal inverter power phase {phase} (W)"
       },
       {
         "path": "/Ac/State/IgnoreAcIn{index}",
@@ -5443,6 +5622,15 @@
           "1": "Enabled"
         },
         "mode": "both"
+      },
+      {
+        "path": "/Devices/{unit}/ExtendStatus/RelayTestOk",
+        "type": "enum",
+        "name": "Relay test OK for VE.Bus unit {unit}",
+        "enum": {
+          "0": "No",
+          "1": "Yes"
+        }
       },
       {
         "path": "/Energy/AcIn1ToAcOut",
@@ -5637,6 +5825,15 @@
           "1": "Enabled"
         },
         "mode": "both"
+      },
+      {
+        "path": "/Settings/WeakAcInput",
+        "type": "enum",
+        "name": "Weak AC input",
+        "enum": {
+          "0": "Strong AC input",
+          "1": "Weak AC input"
+        }
       },
       {
         "path": "/Soc",

@@ -5,10 +5,10 @@ const debug = require('debug')('victron-virtual-indicator')
 const debugInput = require('debug')('victron-virtual-indicator:input')
 const debugConnection = require('debug')('victron-virtual-indicator:connection')
 const { DEBOUNCE_DELAY_MS } = require('./victron-virtual-constants')
-const { validateVirtualDevicePayload, debounce } = require('../services/utils')
+const { validateVirtualDevicePayload, debounce, refuseRemoteClient } = require('../services/utils')
 const { createIndicatorProperties, updateIndicatorStatus, expandIndicatorPayload, INDICATOR_INPUT_KEY } = require('../services/virtual-indicator')
 const { filterInactiveVirtualDevices, getDeployedDbusIds } = require('../services/virtual-device-cleanup')
-const { sanitizeIdForDbus, getTcpBusAddress, callAddSettingsWithRetry, getDeviceInstance, registerInputHandler, flushPendingInputs, createDebouncedSetters } = require('./victron-virtual-dbus-helpers')
+const { sanitizeIdForDbus, getTcpBusAddress, callAddSettingsWithRetry, getDeviceInstance, registerInputHandler, flushPendingInputs, createDebouncedSetters, requestServiceName, WAITING_FOR_NAME_STATUS, waitingForNameWarning } = require('./victron-virtual-dbus-helpers')
 
 function createClientCallback (err) {
   if (err) {
@@ -26,6 +26,7 @@ module.exports = function (RED) {
   function VictronVirtualIndicatorNode (config) {
     RED.nodes.createNode(this, config)
     const node = this
+    if (refuseRemoteClient(RED, node, config)) return
 
     const tcpAddress = getTcpBusAddress()
     if (tcpAddress) this.address = tcpAddress
@@ -207,21 +208,24 @@ module.exports = function (RED) {
 
         usedBus.exportInterface(iface, objectPath, ifaceDesc)
 
-        usedBus.requestName(serviceName, 0x4, (err, retCode) => {
-          if (err) {
-            node.warn(`Could not request service name ${serviceName}: ${err}`)
-            node.status({ color: 'red', shape: 'dot', text: `${err}` })
-            return
-          }
-
-          if (retCode === 1 || retCode === 3) {
-            if (retCode === 3) {
-              node.warn(`Service name "${serviceName}" already exists on the bus.`)
+        // Set now so close releases the name, or leaves the queue for it
+        node.serviceName = serviceName
+        node.cancelNameWait = requestServiceName(usedBus, serviceName, {
+          onAcquired: () => {
+            debug(`Acquired service name "${serviceName}"`)
+            if (node.waitingForName) {
+              node.waitingForName = false
+              updateIndicatorStatus(config, node)
             }
-            node.serviceName = serviceName
-          } else {
-            node.warn(`Failed to request service name "${serviceName}". Return code: ${retCode}`)
-            node.status({ color: 'red', shape: 'dot', text: `Dbus errorcode ${retCode}` })
+          },
+          onQueued: () => {
+            node.waitingForName = true
+            node.warn(waitingForNameWarning(serviceName))
+            node.status(WAITING_FOR_NAME_STATUS)
+          },
+          onError: (err) => {
+            node.warn(`Could not request service name ${serviceName}: ${err.message}`)
+            node.status({ fill: 'red', shape: 'dot', text: err.message })
           }
         })
 
@@ -294,6 +298,7 @@ module.exports = function (RED) {
 
     node.on('close', function (done) {
       nodeInstances.delete(node)
+      if (node.cancelNameWait) node.cancelNameWait()
 
       if (node.serviceName && this.bus && this.bus.invoke) {
         this.bus.releaseName(node.serviceName, (err, result) => {

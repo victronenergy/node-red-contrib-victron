@@ -932,7 +932,7 @@
 	    }
 	  });
 	}
-	const STATE_WITH_STATUS_DOC = '<tt>msg.payload</tt> contains a <tt>0</tt> or <tt>1</tt> representing the on/off state of the switch. <tt>msg.status</tt> contains the raw Status value (<tt>msg.status.value</tt>) and decoded flags (see Status path above).';
+	const STATE_WITH_STATUS_DOC = '<tt>msg.payload</tt> contains a <tt>0</tt> or <tt>1</tt> representing the on/off state of the switch. <tt>msg.status</tt> contains the raw Status value (<tt>msg.status.value</tt>), decoded flags (see Status path above) and <tt>fill</tt>, <tt>shape</tt> and <tt>text</tt>, so a debug node with automatic status shows the State, or the Status text on a fault. Also sent when only the Status changes.';
 
 	const SWITCH_TYPE_DOCS = {
 	  [victronVirtualConstantsExports.SWITCH_TYPE_MAP.MOMENTARY]: createDocTemplate(
@@ -962,11 +962,11 @@
 	    '<div><strong>Outputs:</strong><ol><li><code>Passthrough</code> &mdash; Outputs the original <tt>msg.payload</tt> without modification</li><li><code>Selected</code> &mdash; <tt>msg.payload</tt> contains the index of the selected option (<tt>0</tt> for the first item in the list)</li></ol></div>'
 	  ),
 	  [victronVirtualConstantsExports.SWITCH_TYPE_MAP.BASIC_SLIDER]: createDocTemplate(
-	    `<div><strong>Most relevant paths:</strong><ul><li><strong><code>/SwitchableOutput/output_1/Dimming</code></strong> &mdash; holds the current slider value. ${DEFAULT_PATH_ICON}</li><li><code>/SwitchableOutput/output_1/Settings/Min</code> &mdash; defines slider minimum value. <tt>0</tt> will be used if omitted.</li><li><code>/SwitchableOutput/output_1/Settings/Max</code> &mdash; defines slider maximum value. <tt>100</tt> will be used if omitted.</li><li><code>/SwitchableOutput/output_1/Settings/StepSize</code> &mdash; defines stepsize. Stepsize = <tt>1</tt> if omitted.</li></ul></div>`,
+	    `<div><strong>Most relevant paths:</strong><ul><li><strong><code>/SwitchableOutput/output_1/Dimming</code></strong> &mdash; holds the current slider value. ${DEFAULT_PATH_ICON}</li><li><code>/SwitchableOutput/output_1/Settings/DimmingMin</code> &mdash; defines slider minimum value. <tt>0</tt> will be used if omitted.</li><li><code>/SwitchableOutput/output_1/Settings/DimmingMax</code> &mdash; defines slider maximum value. <tt>100</tt> will be used if omitted.</li><li><code>/SwitchableOutput/output_1/Settings/StepSize</code> &mdash; defines stepsize. Stepsize = <tt>1</tt> if omitted.</li></ul></div>`,
 	    '<div><strong>Outputs:</strong><ol><li><code>Passthrough</code> &mdash; Outputs the original <tt>msg.payload</tt> without modification</li><li><code>Value</code> &mdash; <tt>msg.payload</tt> contains the slider value</li></ol></div>'
 	  ),
 	  [victronVirtualConstantsExports.SWITCH_TYPE_MAP.NUMERIC_INPUT]: createDocTemplate(
-	    `<div><strong>Most relevant paths:</strong><ul><li><strong><code>/SwitchableOutput/output_1/Dimming</code></strong> &mdash; holds the current numeric value. ${DEFAULT_PATH_ICON}</li><li><code>/SwitchableOutput/output_1/Settings/Min</code> &mdash; defines the minimum value. <tt>0</tt> will be used if omitted.</li><li><code>/SwitchableOutput/output_1/Settings/Max</code> &mdash; defines the maximum value. <tt>100</tt> will be used if omitted.</li><li><code>/SwitchableOutput/output_1/Settings/StepSize</code> &mdash; defines stepsize. Stepsize = <tt>1</tt> if omitted.</li>${STATUS_PATH_DOC}</ul></div>`,
+	    `<div><strong>Most relevant paths:</strong><ul><li><strong><code>/SwitchableOutput/output_1/Dimming</code></strong> &mdash; holds the current numeric value. ${DEFAULT_PATH_ICON}</li><li><code>/SwitchableOutput/output_1/Settings/DimmingMin</code> &mdash; defines the minimum value. <tt>0</tt> will be used if omitted.</li><li><code>/SwitchableOutput/output_1/Settings/DimmingMax</code> &mdash; defines the maximum value. <tt>100</tt> will be used if omitted.</li><li><code>/SwitchableOutput/output_1/Settings/StepSize</code> &mdash; defines stepsize. Stepsize = <tt>1</tt> if omitted.</li>${STATUS_PATH_DOC}</ul></div>`,
 	    `<div><strong>Outputs:</strong><ol><li><code>Passthrough</code> &mdash; Outputs the original <tt>msg.payload</tt> without modification</li><li><code>State</code> &mdash; ${STATE_WITH_STATUS_DOC}</li><li><code>Value</code> &mdash; <tt>msg.payload</tt> contains the numeric value</li></ol></div>`
 	  ),
 	  [victronVirtualConstantsExports.SWITCH_TYPE_MAP.THREE_STATE]: createDocTemplate(
@@ -975,7 +975,7 @@
 	  ),
 	  [victronVirtualConstantsExports.SWITCH_TYPE_MAP.BILGE_PUMP]: createDocTemplate(
 	    `<div><strong>Most relevant paths:</strong><ul><li><strong><code>/SwitchableOutput/output_1/State</code></strong> &mdash; Pump state: 0=Auto, 1=On. ${DEFAULT_PATH_ICON}</li>${STATUS_PATH_DOC}</ul></div>`,
-	    '<div><strong>Outputs:</strong><ol><li><code>Passthrough</code> &mdash; Outputs the original <tt>msg.payload</tt> without modification</li><li><code>State</code> &mdash; <tt>msg.payload</tt> contains the pump state (0=Auto, 1=On). <tt>msg.status</tt> contains the raw Status value (<tt>msg.status.value</tt>) and decoded flags (see Status path above).</li></ol></div>'
+	    '<div><strong>Outputs:</strong><ol><li><code>Passthrough</code> &mdash; Outputs the original <tt>msg.payload</tt> without modification</li><li><code>State</code> &mdash; <tt>msg.payload</tt> contains the pump state (0=Auto, 1=On). <tt>msg.status</tt> contains the raw Status value (<tt>msg.status.value</tt>), decoded flags (see Status path above) and <tt>fill</tt>, <tt>shape</tt> and <tt>text</tt>, so a debug node with automatic status shows whether the pump runs, or the Status text on a fault. Also sent when only the Status changes.</li></ol></div>'
 	  ),
 	  [victronVirtualConstantsExports.SWITCH_TYPE_MAP.RGB_COLOR_WHEEL]: createDocTemplate(
 	    `<div><strong>Most relevant paths:</strong><ul>
@@ -1416,10 +1416,18 @@
           <li><code>/Ac/{line}/Voltage</code> &mdash; Voltage per phase in volts.</li>
           <li><code>/Ac/{line}/Current</code> &mdash; Current per phase in amperes.</li>
           <li><code>/Ac/{line}/Energy/Forward</code> &mdash; Energy consumed per phase in kWh.</li>
+          <li><code>/Ac/Energy/Forward</code> &mdash; Total energy consumed in kWh, optionally calculated from the power.</li>
           <li><code>/Ac/Frequency</code> &mdash; AC frequency in Hz.</li>
           <li><code>/Position</code>: 0 = AC output, 1 = AC input.</li>
         </ul>
-        <p>Measurement-only - does not simulate a full EVSE (no charging session or connector state). Registers as <code>com.victronenergy.evcharger</code>.</p>
+        <p>With <em>Charging control</em> enabled:</p>
+        <ul>
+          <li><code>/Status</code>: 0 = Disconnected, 1 = Connected, 2 = Charging, 3 = Charged, ... (see the <a href="https://github.com/victronenergy/venus/wiki/dbus#evcharger" target="_blank" rel="noopener noreferrer" class="blue-link">dbus specification</a>).</li>
+          <li><code>/Current</code>: actual charging current in amperes.</li>
+          <li><code>/Mode</code>, <code>/StartStop</code>, <code>/SetCurrent</code>, <code>/MinCurrent</code>, <code>/MaxCurrent</code>, <code>/AutoStart</code>, <code>/EnableDisplay</code>: control paths, which the GX, VRM, Modbus TCP or MQTT can change. To act on a change, read the path with an EV charger input node (a custom input node for <code>/AutoStart</code> and <code>/MinCurrent</code>) on this virtual charger.</li>
+          <li><code>/Session/Energy</code>, <code>/Session/Time</code>: session energy in kWh and time in seconds, optionally calculated automatically: the energy from <code>/Ac/Energy/Forward</code>, the time while charging.</li>
+        </ul>
+        <p>Registers as <code>com.victronenergy.evcharger</code>. The node has no charging logic of its own: the flow sets the state (e.g. <code>/Status</code>, <code>/Current</code>) and acts on the control paths.</p>
         <p>For more information on available paths, see the <a href="https://github.com/victronenergy/venus/wiki/dbus" target="_blank" rel="noopener noreferrer" class="blue-link">Venus OS dbus specification</a>.</p>
       </div>
     </div>
@@ -1427,6 +1435,7 @@
       <div><strong>Output:</strong>
         <ol>
           <li><code>Passthrough</code> &mdash; Outputs the original <tt>msg.payload</tt> without modification</li>
+          <li><code>S2 communication</code> (with <em>S2 support</em> only): S2 messages from the CEM (Opportunity Loads, Dynamic ESS)</li>
         </ol>
       </div>
     </div>
@@ -2094,6 +2103,14 @@
 	    updatePhaseSettingVisibility(selected);
 	  }
 
+	  if (selected === 'evcs') {
+	    const $chargingControl = $('#node-input-evcs_charging_control');
+	    $chargingControl.off('change.evcs-charging-control').on('change.evcs-charging-control', function () {
+	      $('#evcs-auto-session-row').toggle($(this).is(':checked'));
+	    });
+	    $('#evcs-auto-session-row').toggle($chargingControl.is(':checked'));
+	  }
+
 	  if (selected === 'generator') {
 	    checkGeneratorType();
 	    updateGridMeterOnlyVisibility('generator');
@@ -2696,6 +2713,40 @@ ${labels.join('\n')}`
 	  $('#node-input-outputs').val(outputs);
 	}
 
+	// enable_s2support is shared by all device types. Clear it when switching to a type without S2,
+	// so it can't turn S2 on later if that type gains S2 support.
+	function clearUnsupportedS2 (context, deviceCapabilities = {}) {
+	  if (!context.enable_s2support || deviceCapabilities[context.device]?.supportsS2) return
+	  clearS2(context);
+	}
+
+	// The EV charger had no S2 support before #616, and the runtime only enables it with the S2
+	// output saved. An S2 flag on an EV charger saved with one output was carried over from another
+	// device type, so drop it before the dialog adds the output.
+	function clearStaleEvcsS2 (context, savedOutputs) {
+	  if (context.device !== 'evcs' || !context.enable_s2support || Number(savedOutputs) > 1) return
+	  clearS2(context);
+	}
+
+	function clearS2 (context) {
+	  context.enable_s2support = false;
+	  $('#node-input-enable_s2support').prop('checked', false);
+	}
+
+	const cloneValue = (value) => value !== null && typeof value === 'object' ? JSON.parse(JSON.stringify(value)) : value;
+
+	function createEditDraft (node) {
+	  return Object.fromEntries(Object.keys(node._def.defaults).map(key => [key, cloneValue(node[key])]))
+	}
+
+	function applyEditDraft (node, draft) {
+	  for (const [key, value] of Object.entries(draft)) {
+	    if (JSON.stringify(value) !== JSON.stringify(node[key])) {
+	      node[key] = value;
+	    }
+	  }
+	}
+
 	/**
 	 * Return the label for a single output port of a virtual device node.
 	 * @param {{ device?: string, enable_s2support?: boolean, switch_1_type?: number|string }} node
@@ -2779,7 +2830,11 @@ ${labels.join('\n')}`
 	  initializeTooltips,
 	  getVirtualNodeLabel,
 	  determineOutputLabel: (node, index) => determineOutputLabel(node, index, canvasDeviceCapabilities),
-	  fetchDeviceCapabilities
+	  fetchDeviceCapabilities,
+	  createEditDraft,
+	  applyEditDraft,
+	  clearUnsupportedS2,
+	  clearStaleEvcsS2
 	};
 
 	// Warm canvasDeviceCapabilities as soon as this script loads rather than waiting for

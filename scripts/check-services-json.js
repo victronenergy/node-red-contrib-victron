@@ -142,7 +142,10 @@ const excluded = fs.readFileSync('scripts/exclude.txt', 'utf8')
     const path = line.slice(idx + 1)
 
     const node = rawNode.replace(/^(input|output)-/, '')
-    const iface = Object.keys(IFACE_TO_NODE).find(key => IFACE_TO_NODE[key] === node) || node
+    // The generator node holds a generator service next to genset and dcgenset
+    const iface = services[node]?.[node]
+      ? node
+      : Object.keys(IFACE_TO_NODE).find(key => IFACE_TO_NODE[key] === node) || node
 
     return { iface, path }
   })

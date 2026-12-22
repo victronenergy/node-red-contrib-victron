@@ -6,7 +6,7 @@ describe('Wildcard Path Expansion', () => {
       path: '/SwitchableOutput/{type}/State',
       name: '{type} state',
       type: 'enum',
-      enum: { '0': 'Off', '1': 'On' }
+      enum: { 0: 'Off', 1: 'On' }
     }
 
     const cachedPaths = {
@@ -29,7 +29,7 @@ describe('Wildcard Path Expansion', () => {
       path: '/SwitchableOutput/{type}/State',
       name: '{type} state',
       type: 'enum',
-      enum: { '0': 'Off', '1': 'On' }
+      enum: { 0: 'Off', 1: 'On' }
     }
 
     const cachedPaths = {
@@ -45,8 +45,25 @@ describe('Wildcard Path Expansion', () => {
 
     expect(result).toHaveLength(3)
     expect(result[0].name).toBe('Kitchen Lights state')
-    expect(result[1].name).toBe('Living Room Fan state') 
+    expect(result[1].name).toBe('Living Room Fan state')
     expect(result[2].name).toBe('Output 3 state') // fallback
+  })
+
+  test('numbers VE.Bus units from 1 for /Devices/{unit} paths', () => {
+    const pathObj = require('../src/services/services.json').vebus.vebus
+      .find(entry => entry.path === '/Devices/{unit}/ExtendStatus/RelayTestOk')
+
+    const cachedPaths = {
+      '/Devices/0/ExtendStatus/RelayTestOk': 1,
+      '/Devices/11/ExtendStatus/RelayTestOk': 1
+    }
+
+    const result = expandWildcardPaths(pathObj, cachedPaths, 'vebus')
+
+    expect(result.map(entry => entry.name)).toEqual([
+      'Relay test OK for VE.Bus unit 1',
+      'Relay test OK for VE.Bus unit 12'
+    ])
   })
 
   test('returns original path when no wildcards', () => {
