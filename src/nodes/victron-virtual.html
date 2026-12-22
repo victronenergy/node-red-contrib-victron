@@ -54,6 +54,7 @@
             include_coolant_temp: {value: false},
             include_motor_rpm: {value: true},
             include_motor_direction: {value: true},
+            include_motor_torque: {value: false},
             // pvinverter
             position: { value: 0, required: false},
             pvinverter_nrofphases: {value: 1, required: false},
@@ -650,6 +651,10 @@
                 <label for="node-input-include_motor_direction">Include motor direction</label>
             </div>
             <div class="form-row victron-checkbox">
+                <input type="checkbox" id="node-input-include_motor_torque">
+                <label for="node-input-include_motor_torque">Include motor torque</label>
+            </div>
+            <div class="form-row victron-checkbox">
                 <input type="checkbox" id="node-input-include_motor_temp">
                 <label for="node-input-include_motor_temp">Include motor temperature</label>
             </div>
@@ -988,6 +993,7 @@ The basic parameters for an E-drive are voltage, current, and power, which funct
 Additionally, you can enable optional monitoring parameters:
 - Motor RPM
 - Motor direction (Neutral, Reverse, Forward)
+- Motor torque (Nm)
 - Motor temperature
 - Controller temperature
 - Coolant temperature

@@ -327,6 +327,7 @@ export const DEVICE_TYPE_DOCS = {
           <li><code>/Dc/0/Power</code> &mdash; Controller DC power in watts.</li>
           <li><code>/Motor/RPM</code> &mdash; Motor speed in RPM (if enabled).</li>
           <li><code>/Motor/Direction</code> &mdash; Motor direction: <code>0</code> = Neutral, <code>1</code> = Reverse, <code>2</code> = Forward (if enabled).</li>
+          <li><code>/Motor/Torque</code> &mdash; Motor torque in Nm (if enabled).</li>
           <li><code>/Motor/Temperature</code> &mdash; Motor temperature in °C (if enabled).</li>
           <li><code>/Controller/Temperature</code> &mdash; Controller temperature in °C (if enabled).</li>
           <li><code>/Coolant/Temperature</code> &mdash; Coolant temperature in °C (if enabled).</li>
