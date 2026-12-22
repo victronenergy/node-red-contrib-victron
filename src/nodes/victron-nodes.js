@@ -218,8 +218,8 @@ module.exports = function (RED) {
             return
           }
           // An invalid D-Bus value arrives as null
-          const isInvalid = msg.value === null
-          const skip = isInvalid && this.skipInvalid
+          const isValid = msg.value !== null
+          const skip = !isValid && this.skipInvalid
           if (!skip && this.configNode && (this.configNode.contextStore || typeof this.configNode.contextStore === 'undefined')) {
             const transform = (input) => {
               input = input.replace(/^com\./, '')
@@ -260,11 +260,11 @@ module.exports = function (RED) {
             payload: msg.value,
             topic
           }
-          if (isInvalid) outmsg.invalid = true
+          if (!isValid) outmsg.invalid = true
           let text = msg.value
           if (this.pathObj && this.pathObj.type === 'enum' && this.pathObj.enum) {
             outmsg.textvalue = this.pathObj.enum[msg.value] || ''
-            if (!isInvalid) text = `${msg.value} (${this.pathObj.enum[msg.value]})`
+            if (isValid) text = `${msg.value} (${this.pathObj.enum[msg.value]})`
           }
 
           // If conditional mode is enabled, send raw value to output 1 and evaluate for output 2
