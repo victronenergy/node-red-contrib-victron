@@ -3844,6 +3844,11 @@
         "name": "Motor RPM (RPM)"
       },
       {
+        "path": "/Motor/Torque",
+        "type": "float",
+        "name": "Motor torque (Nm)"
+      },
+      {
         "path": "/Motor/Temperature",
         "type": "float",
         "name": "Motor temperature (°C)"

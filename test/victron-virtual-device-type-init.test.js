@@ -853,6 +853,17 @@ describe('motordrive', () => {
       expect(ifaceDesc.properties['Motor/Direction']).toBeUndefined()
     })
 
+    test.each([
+      [false, false],
+      [undefined, false], // node saved before the option existed
+      [true, true]
+    ])('include_motor_torque %s -> Motor/Torque kept: %s', (include, kept) => {
+      const { ifaceDesc, iface, node } = makeFixtures()
+      ifaceDesc.properties['Motor/Torque'] = {}
+      motordrive.initialize({ include_motor_torque: include }, ifaceDesc, iface, node)
+      expect('Motor/Torque' in ifaceDesc.properties).toBe(kept)
+    })
+
     test('sets default values including optional fields when enabled', () => {
       const { ifaceDesc, iface, node } = makeFixtures()
       motordrive.initialize({
@@ -861,7 +872,8 @@ describe('motordrive', () => {
         include_controller_temp: true,
         include_coolant_temp: true,
         include_motor_rpm: true,
-        include_motor_direction: true
+        include_motor_direction: true,
+        include_motor_torque: true
       }, ifaceDesc, iface, node)
       expect(iface['Dc/0/Voltage']).toBe(48)
       expect(iface['Motor/Temperature']).toBe(30)
@@ -869,6 +881,7 @@ describe('motordrive', () => {
       expect(iface['Coolant/Temperature']).toBe(40)
       expect(iface['Motor/RPM']).toBe(0)
       expect(iface['Motor/Direction']).toBe(0)
+      expect(iface['Motor/Torque']).toBe(0)
     })
 
     test.each([
@@ -891,6 +904,12 @@ describe('motordrive', () => {
       [99, 'unknown']
     ])('Motor/Direction %i → %s', (v, expected) => {
       expect(fmt(v)).toBe(expected)
+    })
+
+    test('Motor/Torque is shown in Nm', () => {
+      const fmt = motordrive.properties['Motor/Torque'].format
+      expect(fmt(12.34)).toBe('12.3Nm')
+      expect(fmt(null)).toBe('')
     })
   })
 })

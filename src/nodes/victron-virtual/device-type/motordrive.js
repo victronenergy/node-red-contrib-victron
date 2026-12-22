@@ -6,6 +6,7 @@ const properties = {
   'Coolant/Temperature': { type: 'd', format: (v) => v != null ? v.toFixed(1) + 'C' : '' },
   'Motor/Temperature': { type: 'd', format: (v) => v != null ? v.toFixed(1) + 'C' : '' },
   'Motor/RPM': { type: 'd', format: (v) => v != null ? v.toFixed(0) + 'RPM' : '' },
+  'Motor/Torque': { type: 'd', format: (v) => v != null ? v.toFixed(1) + 'Nm' : '' },
   'Motor/Direction': {
     type: 'i',
     format: (v) => ({
@@ -40,6 +41,10 @@ function initialize (config, ifaceDesc, iface, node) {
     delete ifaceDesc.properties['Motor/Direction']
     delete iface['Motor/Direction']
   }
+  if (!config.include_motor_torque) {
+    delete ifaceDesc.properties['Motor/Torque']
+    delete iface['Motor/Torque']
+  }
 
   if (config.default_values) {
     iface['Dc/0/Current'] = 0
@@ -60,6 +65,9 @@ function initialize (config, ifaceDesc, iface, node) {
     }
     if (config.include_motor_direction) {
       iface['Motor/Direction'] = 0
+    }
+    if (config.include_motor_torque) {
+      iface['Motor/Torque'] = 0
     }
   }
 

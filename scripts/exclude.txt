@@ -88,6 +88,7 @@ input-meteo:/InstallationPower
 input-meteo:/TimeSinceLastSun
 input-meteo:/TodaysYield
 input-meteo:/WindDirection
+input-motordrive:/Motor/Torque
 input-multi:/Ac/In/{index}/CurrentLimitIsAdjustable
 input-settings:/Settings/CGwacs/BatteryLife/Schedule/Charge/{schedule}/AllowDischarge
 input-settings:/Settings/CGwacs/BatteryLife/Schedule/Charge/{schedule}/Day
