@@ -94,4 +94,4 @@ function startTimer ({ node, instance, config }) {
   return startMeterTimer(node, () => meterEnergyTick(instance, phases))
 }
 
-module.exports = { properties, initialize, onPropertiesChanged, onPresenceChange: setMeterPresence, startTimer, label: 'PV inverter' }
+module.exports = { properties, initialize, onPropertiesChanged, onPresenceChange: setMeterPresence, startTimer, label: 'PV inverter', powerGuardDirections: ['production'] }
