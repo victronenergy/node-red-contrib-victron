@@ -107,6 +107,8 @@ Questions can also be asked within the Node-RED space on the Victron Energy comm
     });
 
     (function () {
+        // Removing and reinstalling the package from the palette runs this again without a reload
+        if (document.getElementById('victron-system-name')) return;
         const label = $('<span id="victron-system-name"></span>').appendTo('#red-ui-header-logo');
         // Not document.title: reading it collapses spaces, so a name with two in a row would never match the prefix.
         const title = document.querySelector('title');

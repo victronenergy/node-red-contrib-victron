@@ -29,7 +29,6 @@ test('Show the GX system name in the editor header and tab title', async t => {
     }
   } finally {
     await mqttSetValue(SETTINGS, NAME_PATH, originalName)
-    // A Victron node added later would reuse its flow-scoped config node instead of making a global one
     await t.request.delete(`${getNodeRedEndpoint()}/flow/${flowId}`, { headers: vrmRequestHeaders(t) })
   }
 })
