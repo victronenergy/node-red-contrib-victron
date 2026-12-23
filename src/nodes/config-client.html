@@ -108,17 +108,19 @@ Questions can also be asked within the Node-RED space on the Victron Energy comm
 
     (function () {
         const label = $('<span id="victron-system-name"></span>').appendTo('#red-ui-header-logo');
+        // Not document.title: reading it collapses spaces, so a name with two in a row would never match the prefix.
+        const title = document.querySelector('title');
         let prefix = '';
         // Node-RED rewrites the title on every flow tab switch, so put the prefix back each time.
         new MutationObserver(function () {
-            if (!document.title.startsWith(prefix)) document.title = prefix + document.title;
-        }).observe(document.querySelector('title'), { childList: true });
+            if (!title.textContent.startsWith(prefix)) title.textContent = prefix + title.textContent;
+        }).observe(title, { childList: true });
 
         RED.comms.subscribe('victron/system-name', function (topic, { name }) {
             label.text(name);
-            const nodeRedTitle = document.title.slice(prefix.length);
+            const nodeRedTitle = title.textContent.slice(prefix.length);
             prefix = name ? name + ' - ' : '';
-            document.title = prefix + nodeRedTitle;
+            title.textContent = prefix + nodeRedTitle;
         });
     })();
 </script>

@@ -9,7 +9,8 @@ setupVrmFixture(
 
 const SETTINGS = 'com.victronenergy.settings'
 const NAME_PATH = '/Settings/SystemSetup/SystemName'
-const getTitle = ClientFunction(() => document.title)
+// document.title would collapse the two spaces in the second name
+const getTitle = ClientFunction(() => document.querySelector('title').textContent)
 
 test('Show the GX system name in the editor header and tab title', async t => {
   const flowId = await setupFlow(t, 'flow-system-name')
@@ -21,9 +22,9 @@ test('Show the GX system name in the editor header and tab title', async t => {
 
   const originalName = await mqttGetValue(SETTINGS, NAME_PATH)
   try {
-    for (const name of ['TestCafe GX', 'TestCafe GX renamed']) {
+    for (const name of ['TestCafe GX', 'TestCafe  GX renamed']) {
       await mqttSetValue(SETTINGS, NAME_PATH, name)
-      await t.expect(Selector('#victron-system-name').innerText).eql(name)
+      await t.expect(Selector('#victron-system-name').textContent).eql(name)
       await t.expect(getTitle()).match(new RegExp(`^${name} - .+ : TestCafe System Name$`))
     }
   } finally {
