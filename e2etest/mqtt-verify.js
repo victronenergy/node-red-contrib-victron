@@ -182,6 +182,7 @@ function parseServiceName (serviceName) {
 }
 
 async function resolveDeviceInstance (suffix, serviceType) {
+  if (!suffix) return 0 // a singleton service, such as com.victronenergy.settings
   const settingsTopic = `N/${VRM_PORTAL_ID}/settings/0/Settings/Devices/${suffix}/ClassAndVrmInstance`
   // e.g. value = "switch:0"
   const classAndInstance = String(await waitForTopic(settingsTopic, VALUE_TIMEOUT_MS))

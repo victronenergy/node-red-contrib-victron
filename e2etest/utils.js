@@ -75,7 +75,7 @@ export function getNodeRedEndpoint () {
 
 // t.request uses TestCafe's own network stack, not the browser cookie jar,
 // so we must add the session cookie explicitly to every request header.
-function vrmRequestHeaders (t) {
+export function vrmRequestHeaders (t) {
   const sessionCookie = t.fixtureCtx && t.fixtureCtx.sessionCookie
   return sessionCookie ? { cookie: `VRMPROXYSESSION=${sessionCookie}` } : {}
 }

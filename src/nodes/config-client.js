@@ -97,6 +97,10 @@ module.exports = function (RED) {
         { enablePolling }
       )
       globalClient.connect()
+      globalClient.subscribe('com.victronenergy.settings', '/Settings/SystemSetup/SystemName', msg => {
+        // Wrapped, as Node-RED drops a falsy payload and the editor would not see the name cleared
+        RED.comms.publish('victron/system-name', { name: msg.value }, true)
+      })
     }
 
     this.client = globalClient

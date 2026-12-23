@@ -1,0 +1,7 @@
+{
+  "label": "TestCafe System Name",
+  "nodes": [],
+  "configs": [
+    { "id": "system-name-client", "type": "victron-client" }
+  ]
+}
