@@ -8,6 +8,7 @@ const {
   updateSwitchLivePreview,
   fetchDeviceCapabilities,
   clearUnsupportedS2,
+  clearUnsupportedPowerGuard,
   clearStaleEvcsS2,
   SWITCH_TYPE_DOCS
 } = require('./fixtures/victron-virtual-functions.cjs')
@@ -1373,6 +1374,26 @@ describe('clearUnsupportedS2', () => {
     clearUnsupportedS2(context, capabilities)
     expect(context.enable_s2support).toBe(false)
     expect(checkbox.prop).not.toHaveBeenCalled()
+  })
+})
+
+describe('clearUnsupportedPowerGuard', () => {
+  const capabilities = { evcs: { powerGuardDirections: ['consumption'] }, pvinverter: { powerGuardDirections: ['production'] }, battery: {} }
+
+  beforeEach(() => { global.$ = jest.fn(() => ({ prop: jest.fn() })) })
+
+  afterEach(() => { delete global.$ })
+
+  test.each([
+    ['evcs', { powerguard_consumption: true, powerguard_production: false }],
+    ['pvinverter', { powerguard_consumption: false, powerguard_production: true }],
+    ['battery', { powerguard_consumption: false, powerguard_production: false }]
+  ])('a node switched to %s keeps only the directions that type declares', (device, flags) => {
+    const context = { device, powerguard_consumption: true, powerguard_production: true }
+    clearUnsupportedPowerGuard(context, capabilities)
+    expect(context).toEqual({ device, ...flags })
+    const unchecked = global.$.mock.calls.map(([selector]) => selector)
+    expect(unchecked).toEqual(Object.keys(flags).filter(flag => !flags[flag]).map(flag => `#node-input-${flag}`))
   })
 })
 

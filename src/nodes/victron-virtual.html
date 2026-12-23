@@ -17,6 +17,8 @@
             acload_auto_energy: {value: true, required: false},
             enable_s2support: {value: false, required: false},
             s2_measurement_type: {value: '3_PHASE_SYMMETRIC', required: false},
+            powerguard_consumption: {value: false, required: false},
+            powerguard_production: {value: false, required: false},
             // heatpump
             heatpump_position: {value: 0, required: false},
             heatpump_nrofphases: {value: 1, required: false},
@@ -191,6 +193,7 @@
                         checkSelectedVirtualDevice(draft, deviceCapabilities);
                         draft.device = v.target.value;
                         window.__victron.clearUnsupportedS2(draft, deviceCapabilities);
+                        window.__victron.clearUnsupportedPowerGuard(draft, deviceCapabilities);
                         updateOutputs(draft, deviceCapabilities);
                     });
 
@@ -229,7 +232,8 @@
             delete this.__editDraft;
         },
         oneditsave: function() {
-            const { validateSwitchConfig, SWITCH_TYPE_CONFIGS, updateOutputs, applyEditDraft } = window.__victron;
+            const { validateSwitchConfig, SWITCH_TYPE_CONFIGS, updateOutputs, applyEditDraft, outputLayout } = window.__victron;
+            const savedLayout = outputLayout(this, this.__deviceCapabilities);
 
             if (this.__editDraft) {
                 applyEditDraft(this, this.__editDraft);
@@ -320,7 +324,7 @@
                 this.ev_evcs_device_instance = (evcsVal !== '' && evcsVal != null) ? parseInt(evcsVal, 10) : null;
             }
 
-            updateOutputs(this, this.__deviceCapabilities || {});
+            updateOutputs(this, this.__deviceCapabilities || {}, savedLayout);
         }
     });
 
@@ -339,6 +343,7 @@
             <input type="text" id="node-input-name" placeholder="Name">
         </div>
         <input type="hidden" id="node-input-instance">
+        <input type="hidden" id="node-input-outputs">
         <div class="form-row">
             <label for="node-input-device"><i class="fa fa-microchip"></i> Device</label>
             <select id="node-input-device" required></select>
@@ -687,6 +692,23 @@
             </div>
         </div>
 
+        <div class="form-row input-powerguard-consumption victron-checkbox" style="display:none">
+            <input type="checkbox" id="node-input-powerguard_consumption">
+            <label for="node-input-powerguard_consumption">
+                PowerGuard consumption limiting
+                <i class="fa fa-info-circle tooltip-icon" data-tooltip="Lets PowerGuard on the GX limit what this device consumes. The limits come out of the PowerGuard output; your flow has to apply them."></i>
+            </label>
+        </div>
+        <div class="form-row input-powerguard-production victron-checkbox" style="display:none">
+            <input type="checkbox" id="node-input-powerguard_production">
+            <label for="node-input-powerguard_production">
+                PowerGuard production limiting
+                <i class="fa fa-info-circle tooltip-icon" data-tooltip="Lets PowerGuard on the GX limit what this device produces. The limits come out of the PowerGuard output; your flow has to apply them."></i>
+            </label>
+        </div>
+        <div class="form-tips form-tips-visible input-powerguard-note" style="display:none">
+            <p><strong>Note:</strong> PowerGuard support is experimental and subject to change. See <a href="https://github.com/victronenergy/libpowerguard" class="blue-link" target="_blank" rel="noopener noreferrer">libpowerguard</a> for the PowerGuard API.</p>
+        </div>
         <div class="input-temperature">
             <div class="form-row">
                 <label for="node-input-temperature_type"><i class="fa fa-thermometer-half"></i> Temperature type</label>
@@ -868,9 +890,50 @@ return msg;
 
 When `msg.connected` is set, no payload processing takes place - the message is used solely for presence control. For normal value updates, omit `msg.connected`.
 
-Every output message from the node carries `msg.connected` indicating the current presence state (`true` when visible on the system, `false` when offline). The node status shows a grey ring when the device is intentionally offline.
+The passthrough output carries `msg.connected` indicating the current presence state (`true` when visible on the system, `false` when offline). The node status shows a grey ring when the device is intentionally offline.
 
 The _Start disconnected_ option in the edit dialog causes the device to remain invisible after deployment until it receives `msg.connected = true`. This is useful when the flow controls visibility based on whether data is actually being received.
+
+### PowerGuard
+
+PowerGuard on the GX limits what the devices behind a grid connection consume
+or produce, so that a fuse or breaker does not trip. The EV charger can take
+part with "PowerGuard consumption limiting", the PV inverter with "PowerGuard
+production limiting". The device then gets the `/PowerGuard/...` paths and the
+node a PowerGuard output, always the last one. The support is experimental; the
+API is documented in [libpowerguard](https://github.com/victronenergy/libpowerguard).
+
+PowerGuard writes the limits to the device. After each write, the node sends
+all values on the PowerGuard output:
+
+```javascript
+msg.payload = {
+    consumption: { active: true, power: 7400, current: { L1: 16, L2: 16, L3: 16 } }
+}
+```
+
+The PV inverter sends `production` instead. The current limits are for the
+phases the device has: a single-phase EV charger on L2 only gets `L2`. A limit
+of `-1` means no limit. While `active` is `true`, apply the most restrictive
+of the power and current limits to the real device.
+
+The device starts inactive and without limits each time the node sets it up:
+after a deploy and after a reconnect to the GX. When the setup is done, the
+node sends the values once. A node behind the output that a "Modified
+Nodes" deploy restarted gets no such message: it gets the values with the next
+write from PowerGuard. `msg.connected` keeps the values: the device comes back
+with the limits it had.
+
+The flow can write the paths too, to test or to use them without PowerGuard,
+e.g. `msg.payload = {"/PowerGuard/Consumption/Active": 0}` when it can no
+longer limit the real device. `Active` is an integer: `0` is inactive,
+anything else active. The last write wins, from the flow or from PowerGuard,
+and a write from the flow also comes out on the PowerGuard output.
+
+The node does not limit the real device by itself. When Node-RED stops, new
+limits no longer reach the real device: it keeps the last one. So give the real
+device its own fallback that makes it safe within a reasonable time. For an EV
+charger, stopping the charge is the safest.
 
 ### AC Load
 

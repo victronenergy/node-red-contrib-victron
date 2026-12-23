@@ -1317,6 +1317,7 @@
       <div><strong>Output:</strong>
         <ol>
           <li><code>Passthrough</code> &mdash; Outputs the original <tt>msg.payload</tt> without modification</li>
+          <li><code>PowerGuard</code> (with <em>PowerGuard production limiting</em> only): the limits PowerGuard writes, see PowerGuard in the node help</li>
         </ol>
       </div>
     </div>
@@ -1436,6 +1437,7 @@
         <ol>
           <li><code>Passthrough</code> &mdash; Outputs the original <tt>msg.payload</tt> without modification</li>
           <li><code>S2 communication</code> (with <em>S2 support</em> only): S2 messages from the CEM (Opportunity Loads, Dynamic ESS)</li>
+          <li><code>PowerGuard</code> (last output, with <em>PowerGuard consumption limiting</em> only): the limits PowerGuard writes, see PowerGuard in the node help</li>
         </ol>
       </div>
     </div>
@@ -2072,6 +2074,16 @@
 	    $('.input-s2support-measurement').hide();
 	  }
 
+	  const powerGuardDirections = deviceCapabilities[selected]?.powerGuardDirections ?? [];
+	  POWERGUARD_DIRECTIONS.forEach(direction => {
+	    $(`.input-powerguard-${direction}`).toggle(powerGuardDirections.includes(direction));
+	    $(`#node-input-powerguard_${direction}`).off('change.powerguard').on('change.powerguard', function () {
+	      context[`powerguard_${direction}`] = $(this).is(':checked');
+	      updateOutputs(context, deviceCapabilities);
+	    });
+	  });
+	  $('.input-powerguard-note').toggle(powerGuardDirections.length > 0);
+
 	  if (selected === 'battery') {
 	    $('input[name="default_values"]').off('change.battery-voltage').on('change.battery-voltage', updateBatteryVoltageVisibility);
 	    $('#node-input-battery_voltage_preset').off('change.battery-voltage').on('change.battery-voltage', updateBatteryVoltageVisibility);
@@ -2677,6 +2689,24 @@ ${labels.join('\n')}`
 	  pulsemeter: () => 2
 	};
 
+	const POWERGUARD_DIRECTIONS = ['consumption', 'production'];
+
+	/**
+	 * The outputs of a virtual device in port order. Those of the device type keep their index; the
+	 * S2 and PowerGuard outputs come after them, so they move when one is added or removed.
+	 * @param {object} node - Node or edit draft
+	 * @param {object} [deviceCapabilities] - Capability metadata keyed by device value
+	 * @returns {string[]} e.g. ['device0', 's2', 'powerguard']
+	 */
+	function outputLayout (node, deviceCapabilities = {}) {
+	  const capabilities = deviceCapabilities[node.device];
+	  const deviceOutputs = DEVICE_TYPE_TO_NUM_OUTPUTS[node.device]?.(node) ?? 1;
+	  const layout = Array.from({ length: deviceOutputs }, (_, index) => `device${index}`);
+	  if (capabilities?.supportsS2 && node.enable_s2support) layout.push('s2');
+	  if (capabilities?.powerGuardDirections?.some(direction => node[`powerguard_${direction}`])) layout.push('powerguard');
+	  return layout
+	}
+
 	/**
 	 * Calculate the number of outputs for a virtual device
 	 * @param {string} device - Device type (e.g., 'battery', 'switch', 'gps')
@@ -2685,32 +2715,31 @@ ${labels.join('\n')}`
 	 * @returns {number} Number of outputs (minimum 1)
 	 */
 	function calculateOutputs (device, config, deviceCapabilities = {}) {
-	  if (DEVICE_TYPE_TO_NUM_OUTPUTS[device]) {
-	    return DEVICE_TYPE_TO_NUM_OUTPUTS[device](config)
-	  }
-	  if (deviceCapabilities[device]?.supportsS2 && config?.enable_s2support) {
-	    return 2 // passthrough + S2 signals
-	  }
-	  return 1
+	  return outputLayout({ ...config, device }, deviceCapabilities).length
 	}
 
 	/**
 	 * Update the outputs property in the Node-RED editor context
-	 * This is a thin wrapper around calculateOutputs that handles DOM manipulation
 	 * @param {object} context - Node-RED editor context (this)
 	 * @param {object} [deviceCapabilities] - Capability metadata keyed by device value
+	 * @param {string[]} [savedLayout] - outputLayout() of the node as saved; given on Done, to move the wires
 	 */
-	function updateOutputs (context, deviceCapabilities = {}) {
-	  const device = context.device;
-	  const config = {
-	    switch_1_type: context.switch_1_type,
-	    enable_s2support: context.enable_s2support
-	  };
-	  const outputs = calculateOutputs(device, config, deviceCapabilities);
+	function updateOutputs (context, deviceCapabilities = {}, savedLayout) {
+	  const layout = outputLayout(context, deviceCapabilities);
 
 	  // Update BOTH the context AND the hidden input field
-	  context.outputs = outputs;
-	  $('#node-input-outputs').val(outputs);
+	  context.outputs = layout.length;
+	  $('#node-input-outputs').val(savedLayout ? JSON.stringify(outputMap(savedLayout, layout)) : layout.length);
+	}
+
+	// Node-RED keeps wires by port index. As for its own switch node, it moves them when
+	// #node-input-outputs holds a map instead of a count: saved index -> new index, -1 for a removed
+	// output, and a key that is not a number for a new output.
+	function outputMap (savedLayout, layout) {
+	  const map = {};
+	  savedLayout.forEach((output, index) => { map[index] = layout.indexOf(output); });
+	  layout.forEach((output, index) => { if (!savedLayout.includes(output)) map[output] = index; });
+	  return map
 	}
 
 	// enable_s2support is shared by all device types. Clear it when switching to a type without S2,
@@ -2731,6 +2760,16 @@ ${labels.join('\n')}`
 	function clearS2 (context) {
 	  context.enable_s2support = false;
 	  $('#node-input-enable_s2support').prop('checked', false);
+	}
+
+	// The PowerGuard flags are shared by all device types too. Clear those the new type does not
+	// declare, so they can't turn PowerGuard on later if that type gains the direction.
+	function clearUnsupportedPowerGuard (context, deviceCapabilities = {}) {
+	  const declared = deviceCapabilities[context.device]?.powerGuardDirections ?? [];
+	  POWERGUARD_DIRECTIONS.filter(direction => !declared.includes(direction)).forEach(direction => {
+	    context[`powerguard_${direction}`] = false;
+	    $(`#node-input-powerguard_${direction}`).prop('checked', false);
+	  });
 	}
 
 	const cloneValue = (value) => value !== null && typeof value === 'object' ? JSON.parse(JSON.stringify(value)) : value;
@@ -2761,9 +2800,9 @@ ${labels.join('\n')}`
 	    return 'Aggregate'
 	  }
 
-	  if (deviceCapabilities[node.device]?.supportsS2 && node.enable_s2support) {
-	    return 'S2 communication'
-	  }
+	  const output = outputLayout(node, deviceCapabilities)[index];
+	  if (output === 's2') return 'S2 communication'
+	  if (output === 'powerguard') return 'PowerGuard'
 
 	  if (node.device === 'switch') {
 	    const switchType = Number(node.switch_1_type !== undefined ? node.switch_1_type : victronVirtualConstantsExports.SWITCH_TYPE_MAP.TOGGLE);
@@ -2823,6 +2862,7 @@ ${labels.join('\n')}`
 	  updateBatteryVoltageVisibility,
 	  calculateOutputs,
 	  updateOutputs,
+	  outputLayout,
 	  renderIndicatorDocBox,
 	  updateIndicatorLivePreview,
 	  renderShowInUICheckboxes,
@@ -2834,6 +2874,7 @@ ${labels.join('\n')}`
 	  createEditDraft,
 	  applyEditDraft,
 	  clearUnsupportedS2,
+	  clearUnsupportedPowerGuard,
 	  clearStaleEvcsS2
 	};
 

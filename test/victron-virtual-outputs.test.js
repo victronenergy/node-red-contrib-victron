@@ -1,6 +1,6 @@
 // test/victron-virtual-outputs.test.js
 /* eslint-env jest */
-const { calculateOutputs, getOutputLabels } = require('./fixtures/victron-virtual-functions.cjs')
+const { calculateOutputs, getOutputLabels, determineOutputLabel, outputLayout, updateOutputs } = require('./fixtures/victron-virtual-functions.cjs')
 const { SWITCH_TYPE_MAP, SWITCH_OUTPUT_CONFIG } = require('../src/nodes/victron-virtual-constants')
 
 describe('calculateOutputs', () => {
@@ -237,6 +237,59 @@ describe('getOutputLabels', () => {
         const labels = getOutputLabels(context)
         expect(labels.length).toBe(outputs)
       })
+    })
+  })
+})
+
+describe('S2 and PowerGuard outputs', () => {
+  const caps = {
+    evcs: { supportsS2: true, powerGuardDirections: ['consumption'] },
+    pvinverter: { supportsS2: false, powerGuardDirections: ['production'] },
+    switch: { supportsS2: false }
+  }
+  const dimmable = { device: 'switch', switch_1_type: SWITCH_TYPE_MAP.DIMMABLE }
+  const toggle = { device: 'switch', switch_1_type: SWITCH_TYPE_MAP.TOGGLE }
+
+  test.each([
+    [{ device: 'evcs' }, caps, ['Passthrough']],
+    [{ device: 'evcs', enable_s2support: true }, caps, ['Passthrough', 'S2 communication']],
+    [{ device: 'evcs', powerguard_consumption: true }, caps, ['Passthrough', 'PowerGuard']],
+    [{ device: 'evcs', enable_s2support: true, powerguard_consumption: true }, caps, ['Passthrough', 'S2 communication', 'PowerGuard']],
+    [{ device: 'evcs', powerguard_production: true }, caps, ['Passthrough']],
+    [{ device: 'pvinverter', enable_s2support: true, powerguard_production: true }, caps, ['Passthrough', 'PowerGuard']],
+    [{ device: 'pvinverter', powerguard_production: true }, {}, ['Passthrough']]
+  ])('%j has the outputs %j', (node, capabilities, labels) => {
+    const count = calculateOutputs(node.device, node, capabilities)
+    expect(Array.from({ length: count }, (_, index) => determineOutputLabel(node, index, capabilities))).toEqual(labels)
+  })
+
+  describe('updateOutputs on Done', () => {
+    let outputsInput
+
+    beforeEach(() => {
+      outputsInput = { val: jest.fn() }
+      global.$ = jest.fn(() => outputsInput)
+    })
+
+    afterEach(() => { delete global.$ })
+
+    test.each([
+      ['unticking S2 moves PowerGuard', { device: 'evcs', enable_s2support: true, powerguard_consumption: true }, { device: 'evcs', powerguard_consumption: true }, { 0: 0, 1: -1, 2: 1 }, 2],
+      ['ticking S2 moves PowerGuard', { device: 'evcs', powerguard_consumption: true }, { device: 'evcs', enable_s2support: true, powerguard_consumption: true }, { 0: 0, 1: 2, s2: 1 }, 3],
+      ['ticking PowerGuard adds an output', { device: 'evcs' }, { device: 'evcs', powerguard_consumption: true }, { 0: 0, powerguard: 1 }, 2],
+      ['nothing changed', { device: 'evcs', enable_s2support: true }, { device: 'evcs', enable_s2support: true }, { 0: 0, 1: 1 }, 2],
+      ['a switch type with fewer outputs', dimmable, toggle, { 0: 0, 1: 1, 2: -1 }, 2]
+    ])('%s', (_, saved, edited, map, count) => {
+      const context = { ...edited }
+      updateOutputs(context, caps, outputLayout(saved, caps))
+      expect(global.$).toHaveBeenCalledWith('#node-input-outputs')
+      expect(JSON.parse(outputsInput.val.mock.calls[0][0])).toEqual(map)
+      expect(context.outputs).toBe(count)
+    })
+
+    test('writes the count while the dialog is open', () => {
+      updateOutputs({ device: 'evcs', powerguard_consumption: true }, caps)
+      expect(outputsInput.val).toHaveBeenCalledWith(2)
     })
   })
 })
