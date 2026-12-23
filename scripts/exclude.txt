@@ -94,6 +94,7 @@ input-settings:/Settings/CGwacs/BatteryLife/Schedule/Charge/{schedule}/Day
 input-settings:/Settings/CGwacs/BatteryLife/Schedule/Charge/{schedule}/Duration
 input-settings:/Settings/CGwacs/BatteryLife/Schedule/Charge/{schedule}/Soc
 input-settings:/Settings/CGwacs/BatteryLife/Schedule/Charge/{schedule}/Start
+input-settings:/Settings/CGwacs/BatteryUse
 input-settings:/Settings/DynamicEss/BatteryChargeLimit
 input-settings:/Settings/DynamicEss/BatteryDischargeLimit
 input-settings:/Settings/DynamicEss/GridExportLimit
