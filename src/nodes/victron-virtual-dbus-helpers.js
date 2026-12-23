@@ -177,7 +177,8 @@ function createDebouncedSetters (node, debounce, delayMs) {
   }
 
   // setValuesLocally rejects a whole call for one value that is not a number (e.g. "unavailable"
-  // or [230]), so such a value must not reach a group or immediate call together with valid ones
+  // or [230]), so such a value must not reach a group or immediate call together with valid ones.
+  // An empty array passes: it is how Venus OS marks a value as invalid
   function isNotANumber (key, value) {
     const property = propertyOf(key)
     const type = property?.type ?? property
