@@ -301,7 +301,8 @@
         "path": "/Ess/AcPowerSetpoint",
         "type": "float",
         "name": "ESS setpoint (W)",
-        "mode": "both"
+        "mode": "both",
+        "remarks": "<p>About 60 seconds after the last write, the RS returns to the setpoint in its own settings, while this path keeps showing the written value. Write it again well within that time. While Dynamic ESS is active, it overwrites this setpoint every few seconds.</p>"
       },
       {
         "path": "/Ess/DisableFeedIn",
