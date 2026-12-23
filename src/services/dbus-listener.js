@@ -79,7 +79,7 @@ function searchDeviceInstanceByName (stack, needle, fallback) {
   return fallback
 }
 
-const initServiceDenylist = [
+const initServiceDenylist = Object.freeze([
   'com.victronenergy.ble',
   'com.victronenergy.vecan.can0',
   'com.victronenergy.adc',
@@ -87,18 +87,18 @@ const initServiceDenylist = [
   'com.victronenergy.fronius',
   'com.victronenergy.modbusclient.tcp',
   'com.victronenergy.modbustcp'
-]
+])
 
 const initServiceAllowlistRegexes = [
   /^com\.victronenergy\..+/ // anything beginning with 'com.victronenergy.' is allowed
 ]
 
-const serviceNamesWithoutDeviceInstance = [
+const serviceNamesWithoutDeviceInstance = Object.freeze([
   'com.victronenergy.settings',
   'com.victronenergy.platform',
   'com.victronenergy.system',
   'com.victronenergy.dynamicess'
-]
+])
 
 class VictronDbusListener {
   constructor (address, callbacks) {
@@ -353,11 +353,12 @@ class VictronDbusListener {
           } else {
             const oldOwner = msg.body[1]
             if (oldOwner && this.services[oldOwner]) {
-              const deviceInstanceSuffix = ('/' + (this.services[oldOwner].deviceInstance != null ? this.services[oldOwner].deviceInstance : '')).replace(/\.$/, '')
-              const svcName = this.services[oldOwner].name.split('.').splice(0, 3).join('.') + deviceInstanceSuffix
-              this.eventHandler('DELETE', this.services[oldOwner].name)
+              const service = this.services[oldOwner]
+              // The cache key, as VictronClient's messageHandler builds it
+              const svcName = service.name.split('.').splice(0, 3).join('.') + (service.deviceInstance == null ? '' : `/${service.deviceInstance}`)
+              this.eventHandler('DELETE', service.name)
               delete this.services[oldOwner]
-              this.eventHandler('DELETE', svcName)
+              if (svcName !== service.name) this.eventHandler('DELETE', svcName)
             }
           }
         }

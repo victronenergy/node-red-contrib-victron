@@ -185,20 +185,20 @@ describe('VictronDbusListener', () => {
       listener = new VictronDbusListener('the-address', { eventHandler })
     })
 
-    test('a service losing its name owner fires a DELETE event and removes it from services', () => {
-      listener.services[':1.42'] = {
-        name: 'com.victronenergy.heatpump.shelly_D885AC1B38F4_0',
-        deviceInstance: 61
-      }
+    test.each([
+      ['com.victronenergy.heatpump.shelly_D885AC1B38F4_0', 61, ['com.victronenergy.heatpump.shelly_D885AC1B38F4_0', 'com.victronenergy.heatpump/61']],
+      ['com.victronenergy.battery.ttyO1', 0, ['com.victronenergy.battery.ttyO1', 'com.victronenergy.battery/0']],
+      ['com.victronenergy.settings', undefined, ['com.victronenergy.settings']]
+    ])('%s losing its name owner fires DELETE for its name and cache key, and is removed from services', (name, deviceInstance, deleted) => {
+      listener.services[':1.42'] = { name, deviceInstance }
 
       listener._signalRecieve({
         interface: 'org.freedesktop.DBus',
         member: 'NameOwnerChanged',
-        body: ['com.victronenergy.heatpump.shelly_D885AC1B38F4_0', ':1.42', '']
+        body: [name, ':1.42', '']
       })
 
-      expect(eventHandler).toHaveBeenCalledWith('DELETE', 'com.victronenergy.heatpump.shelly_D885AC1B38F4_0')
-      expect(eventHandler).toHaveBeenCalledWith('DELETE', 'com.victronenergy.heatpump/61')
+      expect(eventHandler.mock.calls).toEqual(deleted.map(service => ['DELETE', service]))
       expect(listener.services[':1.42']).toBeUndefined()
     })
 
