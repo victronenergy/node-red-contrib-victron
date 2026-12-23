@@ -2237,6 +2237,16 @@
         }
       },
       {
+        "path": "/Settings/CGwacs/BatteryUse",
+        "type": "enum",
+        "name": "Self-consumption from battery",
+        "enum": {
+          "0": "All system loads",
+          "1": "Only critical loads"
+        },
+        "mode": "both"
+      },
+      {
         "path": "/Settings/CGwacs/Hub4Mode",
         "type": "enum",
         "name": "ESS mode",
