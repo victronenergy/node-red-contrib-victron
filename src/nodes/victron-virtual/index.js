@@ -13,6 +13,7 @@ const { validateVirtualDevicePayload, validateLightControls, debounce, refuseRem
 const { handleSwitchOutputs } = require('../../services/virtual-switch')
 const { filterInactiveVirtualDevices, getDeployedDbusIds } = require('../../services/virtual-device-cleanup')
 const { makeSetPresence } = require('./helpers')
+const { enablePowerGuardSupport, powerGuardPayload } = require('./powerguard-support')
 const { sanitizeIdForDbus, registerInputHandler, flushPendingInputs, createDebouncedSetters, getPersistedChangedProps, requestServiceName, WAITING_FOR_NAME_STATUS, waitingForNameWarning } = require('../victron-virtual-dbus-helpers')
 
 const acloadModule = require('./device-type/acload')
@@ -115,7 +116,10 @@ DEVICE_TYPES.sort((a, b) => a.label.localeCompare(b.label))
 // Annotates DEVICE_TYPES with capability flags declared by each module (e.g. supportsS2), so the
 // editor can generalize S2-support UI/output wiring without hardcoding device names.
 function annotateDeviceTypesWithCapabilities (deviceTypes, modules) {
-  deviceTypes.forEach(dt => { dt.supportsS2 = modules[dt.value]?.supportsS2 === true })
+  deviceTypes.forEach(dt => {
+    dt.supportsS2 = modules[dt.value]?.supportsS2 === true
+    dt.powerGuardDirections = modules[dt.value]?.powerGuardDirections
+  })
   return deviceTypes
 }
 annotateDeviceTypesWithCapabilities(DEVICE_TYPES, deviceModules)
@@ -562,6 +566,19 @@ module.exports = function (RED) {
           }
         }
 
+        // PowerGuard messages go out on the last output, after the S2 one. A node saved without
+        // that output (the dialog could not load the device types) gets no paths: PowerGuard would
+        // count on limits that reach no flow, and the last output would be another one.
+        const outputsBeforePowerGuard = config.enable_s2support && deviceModule?.supportsS2 ? 2 : 1
+        const powerGuardPaths = Number(config.outputs) > outputsBeforePowerGuard
+          ? enablePowerGuardSupport({ config, directions: deviceModule?.powerGuardDirections, ifaceDesc, iface })
+          : {}
+        function sendPowerGuardState () {
+          const outputs = new Array(Number(config.outputs)).fill(null)
+          outputs[outputs.length - 1] = { payload: powerGuardPayload(powerGuardPaths, iface) }
+          node.send(outputs)
+        }
+
         if (hasPersistedState(RED, self.id)) {
           debug(`Virtual device ${config.device} (${self.id}) has persisted state, loading it.`)
           await loadPersistedState(RED, self.id, iface, ifaceDesc)
@@ -772,6 +789,8 @@ module.exports = function (RED) {
               }])
             }
           }
+
+          if (data.some(([path]) => path.startsWith('/PowerGuard/'))) sendPowerGuardState()
         }
 
         // Then we can add the required Victron interfaces, and receive some functions to use
@@ -812,6 +831,9 @@ module.exports = function (RED) {
         })
 
         nodeInstances.add(node)
+
+        // Tells the flow where the limits start: any limit of an earlier setup is gone
+        if (Object.keys(powerGuardPaths).length > 0) sendPowerGuardState()
 
         if (!hasRunOnce && globalTimeoutHandle === null) {
           globalTimeoutHandle = setTimeout(async function () {

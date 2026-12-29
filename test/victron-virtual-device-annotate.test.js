@@ -15,6 +15,12 @@ describe('annotateDeviceTypesWithCapabilities', () => {
     ])
   })
 
+  test('passes on the PowerGuard directions a module declares', () => {
+    const deviceTypes = [{ value: 'evcs' }, { value: 'battery' }]
+    annotateDeviceTypesWithCapabilities(deviceTypes, { evcs: { powerGuardDirections: ['consumption'] }, battery: {} })
+    expect(deviceTypes.map(dt => dt.powerGuardDirections)).toEqual([['consumption'], undefined])
+  })
+
   test('defaults supportsS2 to false when the module is missing or has a truthy-but-not-true value', () => {
     const deviceTypes = [{ value: 'unknown' }, { value: 'weird' }]
     const modules = { weird: { supportsS2: 'yes' } }

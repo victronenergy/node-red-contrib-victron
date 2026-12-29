@@ -261,5 +261,6 @@ module.exports = {
   tick,
   startTimer,
   label: 'EV charger',
-  supportsS2: true
+  supportsS2: true,
+  powerGuardDirections: ['consumption']
 }

@@ -1,0 +1,20 @@
+{
+  "label": "TestCafe Flow PowerGuard",
+  "nodes": [
+    {
+      "id": "pgevcs1",
+      "type": "victron-virtual",
+      "name": "pgevcs1",
+      "device": "evcs",
+      "outputs": 3,
+      "enable_s2support": true,
+      "powerguard_consumption": true,
+      "x": 120,
+      "y": 60,
+      "wires": [["pgdevice"], ["pgs2"], ["pgpowerguard"]]
+    },
+    { "id": "pgdevice", "type": "debug", "active": false, "x": 400, "y": 20, "wires": [] },
+    { "id": "pgs2", "type": "debug", "active": false, "x": 400, "y": 60, "wires": [] },
+    { "id": "pgpowerguard", "type": "debug", "active": false, "x": 400, "y": 100, "wires": [] }
+  ]
+}
